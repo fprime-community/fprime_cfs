@@ -6,7 +6,7 @@
 #define FPrimeCfs_Os_Cfs_Task_hpp_
 
 #include <Fw/FPrimeBasicTypes.hpp>
-#include <Os/Task.hpp>
+#include <Os/Interfaces/TaskInterface.hpp>
 
 // Some cFE versions (e.g. draco) use compound literals in inline functions,
 // which is a GCC extension when compiled as C++
@@ -122,6 +122,10 @@ class CfsTask : public TaskInterface {
     //! \brief return the underlying task handle (implementation specific)
     //! \return internal task handle representation
     TaskHandle* getHandle() override;
+
+    //! \brief determine if the task requires cooperative multitasking
+    //! \return false: cFE ES child tasks are scheduled by the operating system
+    bool isCooperative() override;
 
   private:
     //! \brief cFE ES child task entry point

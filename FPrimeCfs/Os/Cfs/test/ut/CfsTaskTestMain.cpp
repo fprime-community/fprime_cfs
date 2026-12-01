@@ -69,8 +69,8 @@ class CfsTaskTest : public ::testing::Test {
 // child exits via CFE_ES_ExitChildTask when the routine returns
 TEST_F(CfsTaskTest, StartNominal) {
     Fw::String name("TestTask");
-    Os::Task::Arguments arguments(name, testRoutine, &this->m_argument_target, 100, 32 * 1024);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine, &this->m_argument_target, 100, 32 * 1024);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
 
     CfeEsStub::State& s = CfeEsStub::state();
     ASSERT_EQ(s.createCount, 1u);
@@ -95,16 +95,16 @@ TEST_F(CfsTaskTest, StartNominal) {
 // REQ-OSTASKCFS-003: default priority sentinel maps to the defined default
 TEST_F(CfsTaskTest, StartDefaultPriority) {
     Fw::String name("DefaultPrio");
-    Os::Task::Arguments arguments(name, testRoutine);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
     ASSERT_EQ(CfeEsStub::state().lastCreate.priority, CfsTask::DEFAULT_PRIORITY);
 }
 
 // REQ-OSTASKCFS-002: default stack sentinel maps to the defined default
 TEST_F(CfsTaskTest, StartDefaultStack) {
     Fw::String name("DefaultStack");
-    Os::Task::Arguments arguments(name, testRoutine);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
     ASSERT_EQ(CfeEsStub::state().lastCreate.stackSize, static_cast<size_t>(CfsTask::DEFAULT_STACK_SIZE));
 }
 
@@ -112,8 +112,8 @@ TEST_F(CfsTaskTest, StartDefaultStack) {
 // distinctive trailing characters
 TEST_F(CfsTaskTest, StartNameTruncation) {
     Fw::String name("FPrimeApp.rateGroup1");  // 20 chars: exceeds the 19-char limit
-    Os::Task::Arguments arguments(name, testRoutine);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
     ASSERT_STREQ(CfeEsStub::state().lastCreate.name, "PrimeApp.rateGroup1");
 }
 
@@ -124,15 +124,15 @@ TEST_F(CfsTaskTest, StartNameTruncation) {
 TEST_F(CfsTaskTest, StartPriorityClamping) {
     {
         Fw::String name("PassThrough");
-        Os::Task::Arguments arguments(name, testRoutine, nullptr, 43);
-        ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+        Os::TaskInterface::Arguments arguments(name, testRoutine, nullptr, 43);
+        ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
         ASSERT_EQ(CfeEsStub::state().lastCreate.priority, static_cast<CFE_ES_TaskPriority_Atom_t>(43));
     }
     {
         CfsTask task;
         Fw::String name("ClampLow");
-        Os::Task::Arguments arguments(name, testRoutine, nullptr, 0);
-        ASSERT_EQ(task.start(arguments), Os::Task::Status::OP_OK);
+        Os::TaskInterface::Arguments arguments(name, testRoutine, nullptr, 0);
+        ASSERT_EQ(task.start(arguments), Os::TaskInterface::Status::OP_OK);
         ASSERT_EQ(CfeEsStub::state().lastCreate.priority, static_cast<CFE_ES_TaskPriority_Atom_t>(1));
     }
 }
@@ -152,8 +152,8 @@ TEST_F(CfsTaskTest, StartAsynchronousChild) {
     });
 
     Fw::String name("AsyncChild");
-    Os::Task::Arguments arguments(name, testRoutine, &this->m_argument_target);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine, &this->m_argument_target);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
     child.join();
 
     ASSERT_EQ(routineRecord().calls.load(), 1u);
@@ -166,18 +166,18 @@ TEST_F(CfsTaskTest, StartAsynchronousChild) {
 TEST_F(CfsTaskTest, StartCreateFailures) {
     struct Case {
         CFE_Status_t cfeStatus;
-        Os::Task::Status expected;
+        Os::TaskInterface::Status expected;
     };
     const Case cases[3] = {
-        {CFE_ES_BAD_ARGUMENT, Os::Task::Status::INVALID_PARAMS},
-        {CFE_ES_ERR_CHILD_TASK_CREATE, Os::Task::Status::ERROR_RESOURCES},
-        {CFE_ES_ERR_RESOURCEID_NOT_VALID, Os::Task::Status::INVALID_STATE},
+        {CFE_ES_BAD_ARGUMENT, Os::TaskInterface::Status::INVALID_PARAMS},
+        {CFE_ES_ERR_CHILD_TASK_CREATE, Os::TaskInterface::Status::ERROR_RESOURCES},
+        {CFE_ES_ERR_RESOURCEID_NOT_VALID, Os::TaskInterface::Status::INVALID_STATE},
     };
     for (const Case& testCase : cases) {
         CfsTask task;
         CfeEsStub::state().createStatus = testCase.cfeStatus;
         Fw::String name("FailTask");
-        Os::Task::Arguments arguments(name, testRoutine);
+        Os::TaskInterface::Arguments arguments(name, testRoutine);
         ASSERT_EQ(task.start(arguments), testCase.expected);
         CfsTaskHandle* handle = static_cast<CfsTaskHandle*>(task.getHandle());
         ASSERT_FALSE(handle->m_is_valid);
@@ -186,8 +186,8 @@ TEST_F(CfsTaskTest, StartCreateFailures) {
     // The handoff slot was reclaimed on failure: a subsequent start succeeds
     CfeEsStub::state().createStatus = CFE_SUCCESS;
     Fw::String name("Recovery");
-    Os::Task::Arguments arguments(name, testRoutine);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
     ASSERT_EQ(routineRecord().calls.load(), 1u);
 }
 
@@ -195,31 +195,31 @@ TEST_F(CfsTaskTest, StartCreateFailures) {
 // longer exists
 TEST_F(CfsTaskTest, JoinNominal) {
     Fw::String name("JoinTask");
-    Os::Task::Arguments arguments(name, testRoutine);
-    ASSERT_EQ(this->m_task.start(arguments), Os::Task::Status::OP_OK);
+    Os::TaskInterface::Arguments arguments(name, testRoutine);
+    ASSERT_EQ(this->m_task.start(arguments), Os::TaskInterface::Status::OP_OK);
 
     CfeEsStub::State& s = CfeEsStub::state();
     s.taskAlivePolls = 3;
     unsigned int delaysBefore = s.taskDelayCount;
-    ASSERT_EQ(this->m_task.join(), Os::Task::Status::OP_OK);
+    ASSERT_EQ(this->m_task.join(), Os::TaskInterface::Status::OP_OK);
     // 3 alive polls + 1 final poll observing the task gone
     ASSERT_EQ(s.getTaskInfoCount, 4u);
     // One delay per alive poll
     ASSERT_EQ(s.taskDelayCount - delaysBefore, 3u);
     // A second join reports the invalid handle
-    ASSERT_EQ(this->m_task.join(), Os::Task::Status::INVALID_HANDLE);
+    ASSERT_EQ(this->m_task.join(), Os::TaskInterface::Status::INVALID_HANDLE);
 }
 
 // REQ-OSTASKCFS-007: join on a never-started task reports INVALID_HANDLE
 TEST_F(CfsTaskTest, JoinInvalidHandle) {
-    ASSERT_EQ(this->m_task.join(), Os::Task::Status::INVALID_HANDLE);
+    ASSERT_EQ(this->m_task.join(), Os::TaskInterface::Status::INVALID_HANDLE);
 }
 
 // REQ-OSTASKCFS-008: suspend and resume are unsupported and assert
 TEST_F(CfsTaskTest, SuspendResumeAssert) {
     RecordingAssertHook hook;
     hook.registerHook();
-    this->m_task.suspend(Os::Task::SuspensionType::INTENTIONAL);
+    this->m_task.suspend(Os::TaskInterface::SuspensionType::INTENTIONAL);
     ASSERT_EQ(hook.m_asserts, 1u);
     this->m_task.resume();
     ASSERT_EQ(hook.m_asserts, 2u);
@@ -228,10 +228,10 @@ TEST_F(CfsTaskTest, SuspendResumeAssert) {
 
 // REQ-OSTASKCFS-009: delay delegates to OS_TaskDelay and maps failures
 TEST_F(CfsTaskTest, Delay) {
-    ASSERT_EQ(this->m_task._delay(Fw::TimeInterval(0, 500000)), Os::Task::Status::OP_OK);
+    ASSERT_EQ(this->m_task._delay(Fw::TimeInterval(0, 500000)), Os::TaskInterface::Status::OP_OK);
     ASSERT_EQ(CfeEsStub::state().taskDelayCount, 1u);
     CfeEsStub::state().taskDelayStatus = OS_ERROR;
-    ASSERT_EQ(this->m_task._delay(Fw::TimeInterval(1, 0)), Os::Task::Status::DELAY_ERROR);
+    ASSERT_EQ(this->m_task._delay(Fw::TimeInterval(1, 0)), Os::TaskInterface::Status::DELAY_ERROR);
 }
 
 }  // namespace
