@@ -8,6 +8,15 @@
 #include "Fw/Logger/Logger.hpp"
 #include "Fw/Types/Assert.hpp"
 
+// Some cFE versions (e.g. draco) use compound literals in inline functions,
+// which is a GCC extension when compiled as C++
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wpedantic"
+extern "C" {
+#include "cfe.h"
+}
+#pragma GCC diagnostic pop
+
 namespace Os
 {
 namespace Cfs
@@ -16,7 +25,7 @@ namespace Task
 {
 
 // Out-of-class definitions for odr-used constexpr members (required in C++14)
-constexpr CFE_ES_TaskPriority_Atom_t CfsTask::DEFAULT_PRIORITY;
+constexpr U16                        CfsTask::DEFAULT_PRIORITY;
 constexpr FwSizeType                 CfsTask::MIN_PRIORITY;
 constexpr FwSizeType                 CfsTask::MAX_PRIORITY;
 constexpr FwSizeType                 CfsTask::DEFAULT_STACK_SIZE;
@@ -156,7 +165,7 @@ Os::TaskInterface::Status CfsTask::start(const Arguments &arguments)
     // A created child task that never runs indicates a system-level fault
     FW_ASSERT(polls < CfsTask::HANDOFF_POLL_LIMIT, static_cast<FwAssertArgType>(polls));
 
-    this->m_handle.m_task_id  = taskId;
+    this->m_handle.m_task_id  = static_cast<U32>(CFE_RESOURCEID_TO_ULONG(taskId));
     this->m_handle.m_is_valid = true;
     return Os::TaskInterface::Status::OP_OK;
 }
@@ -173,7 +182,8 @@ Os::TaskInterface::Status CfsTask::join()
     for (;;)
     {
         CFE_ES_TaskInfo_t info;
-        CFE_Status_t      status = CFE_ES_GetTaskInfo(&info, this->m_handle.m_task_id);
+        CFE_Status_t      status = CFE_ES_GetTaskInfo(
+            &info, CFE_ES_TASKID_C(CFE_ResourceId_FromInteger(this->m_handle.m_task_id)));
         if (status != CFE_SUCCESS)
         {
             break;
