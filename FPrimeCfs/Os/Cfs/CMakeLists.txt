@@ -2,9 +2,10 @@
 # F Prime CMakeLists.txt:
 #
 # Registers the cFE ES child task implementation of Os::Task (Os_Task_Cfs).
-# Select it in a deployment with:
+# Os::Task is selected at compile time for the whole build: choose it in a
+# configuration module with:
 #
-#     fprime_target_implementations("<deployment>" Os_Task_Cfs)
+#     register_fprime_config(... CHOOSES_IMPLEMENTATIONS Os_Task_Cfs)
 #
 ####
 
@@ -29,6 +30,5 @@ register_fprime_ut(
     Fw_Time
     Fw_Logger
     Os
-  CHOOSES_IMPLEMENTATIONS
-    Os_Task_Cfs
+    Os_Task_Cfs_Implementation
 )

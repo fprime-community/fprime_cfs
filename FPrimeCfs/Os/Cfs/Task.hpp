@@ -6,16 +6,11 @@
 #define FPrimeCfs_Os_Cfs_Task_hpp_
 
 #include <Fw/FPrimeBasicTypes.hpp>
-#include <Os/Task.hpp>
+#include <Os/Interfaces/TaskInterface.hpp>
 
-// Some cFE versions (e.g. draco) use compound literals in inline functions,
-// which is a GCC extension when compiled as C++
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wpedantic"
-extern "C" {
-#include "cfe.h"
-}
-#pragma GCC diagnostic pop
+// This header is included by Os/Task.hpp in every module using Os::Task when
+// this implementation is selected: it must not include cFE headers, which
+// those modules cannot find nor compile under their warning flags.
 
 namespace Os {
 namespace Cfs {
@@ -25,7 +20,8 @@ namespace Task {
 //!
 struct CfsTaskHandle : public TaskHandle {
     //! cFE ES child task identifier
-    CFE_ES_TaskId_t m_task_id = CFE_ES_TASKID_UNDEFINED;
+    //! Held as the integer form of CFE_ES_TaskId_t (CFE_RESOURCEID_TO_ULONG); 0 is undefined
+    U32 m_task_id = 0;
     //! Is the above identifier valid
     bool m_is_valid = false;
 };
@@ -46,7 +42,7 @@ class CfsTask : public TaskInterface {
     //! OSAL priority used when the F Prime task supplies TASK_PRIORITY_DEFAULT.
     //! 200 places default tasks well below (less urgent than) cFS core and
     //! typical application task priorities (OSAL: lower number = more urgent).
-    static constexpr CFE_ES_TaskPriority_Atom_t DEFAULT_PRIORITY = 200;
+    static constexpr U16 DEFAULT_PRIORITY = 200;
 
     //! Lowest valid OSAL priority value (most urgent). 0 is reserved.
     static constexpr FwSizeType MIN_PRIORITY = 1;
@@ -122,6 +118,10 @@ class CfsTask : public TaskInterface {
     //! \brief return the underlying task handle (implementation specific)
     //! \return internal task handle representation
     TaskHandle* getHandle() override;
+
+    //! \brief determine if the task requires cooperative multitasking
+    //! \return false: cFE ES child tasks are scheduled by the operating system
+    bool isCooperative() override;
 
   private:
     //! \brief cFE ES child task entry point

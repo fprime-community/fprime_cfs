@@ -35,6 +35,11 @@ typedef void (*CFE_ES_ChildTaskMainFuncPtr_t)(void);
 #define CFE_ES_TASKID_UNDEFINED ((CFE_ES_TaskId_t)0)
 #define CFE_ES_TASK_STACK_ALLOCATE NULL
 
+/* Integer conversions of resource identifiers */
+#define CFE_RESOURCEID_TO_ULONG(id) ((unsigned long)(id))
+#define CFE_ResourceId_FromInteger(value) ((uint32)(value))
+#define CFE_ES_TASKID_C(val) ((CFE_ES_TaskId_t)(val))
+
 #define OS_MAX_API_NAME 20
 
 /* Subset of CFE_ES_TaskInfo_t sufficient for CfsTask usage */

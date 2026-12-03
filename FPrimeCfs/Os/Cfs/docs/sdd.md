@@ -44,15 +44,20 @@ any F Prime task.
 ```
 FPrimeCfs/Os/Cfs/
   Task.hpp / Task.cpp      Os::Cfs::Task::CfsTask (TaskInterface), CfsTaskHandle
-  DefaultTask.cpp          TaskInterface::getDelegate -> CfsTask
+  selection/TaskSelection.hpp  Os::Selected::Task = CfsTask (placed at config/TaskSelection.hpp when chosen)
   CMakeLists.txt           register_os_implementation("Task" Cfs Fw_Logger)
   test/ut/                 GTest suite + recording cFE ES/OSAL stubs
 ```
 
-The implementation is selected per deployment:
+`Os::Task` is selected at compile time for the whole build, so the
+implementation is chosen in a configuration module, not per deployment:
 
 ```cmake
-fprime_target_implementations("<deployment>" Os_Task_Cfs)
+register_fprime_config(
+    ...
+    CHOOSES_IMPLEMENTATIONS
+        Os_Task_Cfs
+)
 ```
 
 ### 3.2 Routine/argument handoff
