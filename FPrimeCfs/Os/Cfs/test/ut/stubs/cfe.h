@@ -13,13 +13,13 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "osapi.h"
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
 
 typedef uint16_t uint16;
-typedef uint32_t uint32;
-typedef int32_t int32;
 
 typedef int32 CFE_Status_t;
 typedef uint32 CFE_ES_TaskId_t;
@@ -40,8 +40,6 @@ typedef void (*CFE_ES_ChildTaskMainFuncPtr_t)(void);
 #define CFE_ResourceId_FromInteger(value) ((uint32)(value))
 #define CFE_ES_TASKID_C(val) ((CFE_ES_TaskId_t)(val))
 
-#define OS_MAX_API_NAME 20
-
 /* Subset of CFE_ES_TaskInfo_t sufficient for CfsTask usage */
 typedef struct {
     CFE_ES_TaskId_t TaskId;
@@ -59,10 +57,7 @@ CFE_Status_t CFE_ES_CreateChildTask(CFE_ES_TaskId_t* TaskIdPtr,
 CFE_Status_t CFE_ES_GetTaskInfo(CFE_ES_TaskInfo_t* TaskInfo, CFE_ES_TaskId_t TaskId);
 void CFE_ES_ExitChildTask(void);
 
-/* OSAL API (implemented by CfeEsStubs.cpp) */
-#define OS_SUCCESS (0)
-#define OS_ERROR (-1)
-int32 OS_TaskDelay(uint32 millisecond);
+/* OSAL API: declared in the stub osapi.h; OS_TaskDelay is implemented by CfeEsStubs.cpp */
 
 #if defined(__cplusplus)
 }
