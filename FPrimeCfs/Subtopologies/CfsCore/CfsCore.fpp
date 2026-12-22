@@ -73,7 +73,14 @@ module CfsCore {
     @ Text logger replacement mirroring F Prime events to cFS EVS
     instance evsMirror: FPrimeCfs.EvsMirror base id CfsCoreConfig.BASE_ID + 0x04000
 
-    instance fatalAdapter: Svc.AssertFatalAdapter base id CfsCoreConfig.BASE_ID + 0x05000
+    # The system log assert hook is registered after fatalAdapter registers its
+    # own hook (in its constructor), so that it runs first and forwards to it.
+    instance fatalAdapter: Svc.AssertFatalAdapter base id CfsCoreConfig.BASE_ID + 0x05000 \
+    {
+        phase Fpp.ToCpp.Phases.configComponents """
+        FPrimeCfs::CfsSysLogAssertHook::install();
+        """
+    }
 
     @ Rate group driver ticked by cFS scheduler (SCH) messages
     instance schAppDriver: FPrimeCfs.SchAppDriver base id CfsCoreConfig.BASE_ID + 0x08000

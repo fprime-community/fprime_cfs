@@ -46,6 +46,7 @@ The reusable components and topologies provided by F Prime can be used to constr
 | SchAppDriver | Drive F Prime rate groups from cFS scheduler (SCH) messages.    | [SchAppDriver](./FPrimeCfs/SchAppDriver/docs/sdd.md) |
 | CfsSystemTime | Time component backed by cFS time services (CFE_TIME).        | [CfsSystemTime](./FPrimeCfs/CfsSystemTime/docs/sdd.md) |
 | PollingTimer | Rate group timer that is polled by the main program loop.       | [PollingTimer](./FPrimeCfs/PollingTimer/docs/sdd.md) |
+| CfsSysLog    | Library, not a component: writes F Prime assert text to the cFE ES system log; offers a writer for other failure text. | [CfsSysLog](./FPrimeCfs/CfsSysLog/docs/sdd.md) |
 
 ## Subtopologies
 
