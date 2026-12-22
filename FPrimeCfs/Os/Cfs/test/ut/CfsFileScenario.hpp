@@ -4,31 +4,31 @@
 //
 // Single Os::File, Os::Directory and Os::FileSystem calls with their results.
 //
-// A step is `step -> result`. The results were recorded on the POSIX OSAL of
-// the running reference deployment (fprime_cfs_reference,
-// test/int/test_osal_file_services.py), which holds its own copy of these
-// steps, runs them on its /cf and /ram volumes, and fails when this copy
-// differs from its own. Keep one step per line, as a string literal followed by
-// a comma: that test reads this file.
+// A step is `step -> result`. The results were recorded on the POSIX OSAL of the running reference
+// deployment (fprime_cfs_reference, test/int/test_osal_file_services.py), which holds its own copy of
+// these steps, runs them on its /cf and /ram volumes, and fails when this copy differs from its own.
+// Keep one step per line, as a string literal followed by a comma: that test reads this file.
 // `*` matches any word and `-` stands for the empty string.
 //
 // Steps and results:
-//   fs OPERATION path [path2]      -> status value   (value: size, path type or
-//   free bytes; else 0) open path MODE [overwrite]     -> status write text ->
-//   status bytes-written read bytes                     -> status bytes-read
-//   text seek offset abs|rel            -> status position-status position size
-//   -> status size position-status position diropen path MODE              ->
-//   status dirread                        -> status name dirlist -> the
-//   remaining names, sorted, then the status that ended the listing dirrewind
-//   -> status close, dirclose                ->
+//   fs OPERATION path [path2]      -> status value   (value: size, path type or free bytes; else 0)
+//   open path MODE [overwrite]     -> status
+//   write text                     -> status bytes-written
+//   read bytes                     -> status bytes-read text
+//   seek offset abs|rel            -> status position-status position
+//   size                           -> status size position-status position
+//   diropen path MODE              -> status
+//   dirread                        -> status name
+//   dirlist                        -> the remaining names, sorted, then the status that ended the listing
+//   dirrewind                      -> status
+//   close, dirclose                ->
 // ======================================================================
 #ifndef FPRIME_CFS_OS_CFS_UT_CFS_FILE_SCENARIO_HPP
 #define FPRIME_CFS_OS_CFS_UT_CFS_FILE_SCENARIO_HPP
 
 //! The steps of the file services scenario, in order
-static const char *const CFS_FILE_SCENARIO[] = {
-    // --- Directories
-    // ---------------------------------------------------------------
+static const char* const CFS_FILE_SCENARIO[] = {
+    // --- Directories ---------------------------------------------------------------
     "fs GET_FREE_SPACE /cf -> OP_OK *",
     "fs GET_FREE_SPACE /ram -> OP_OK *",
     "fs GET_PATH_TYPE /cf -> OP_OK 1",
@@ -40,8 +40,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "fs GET_PATH_TYPE /cf/probe/ -> OP_OK 1",
     "fs CREATE_DIRECTORY /ram/probe -> OP_OK 0",
     "fs CREATE_DIRECTORY /cf/probe/no/x -> OTHER_ERROR 0",
-    // --- Os::File open modes
-    // -------------------------------------------------------
+    // --- Os::File open modes -------------------------------------------------------
     "open /cf/probe/f OPEN_READ -> DOESNT_EXIST",
     "open /cf/probe/f OPEN_SYNC_WRITE -> NOT_SUPPORTED",
     "open /cf/probe/no/f OPEN_WRITE -> OTHER_ERROR",
@@ -114,8 +113,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "read 4 -> OP_OK 4 XYcd",
     "close ->",
     "fs GET_PATH_TYPE /cf/probe/open -> DOESNT_EXIST 3",
-    // --- Os::Directory
-    // -------------------------------------------------------------
+    // --- Os::Directory -------------------------------------------------------------
     "diropen /cf/probe/sub READ -> DOESNT_EXIST",
     "diropen /cf/probe/f READ -> NOT_DIR",
     "diropen /cf/probe/f CREATE_IF_MISSING -> NOT_DIR",
@@ -146,8 +144,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "dirrewind -> OP_OK",
     "dirlist -> a NO_MORE_FILES",
     "dirclose ->",
-    // --- Os::FileSystem
-    // ------------------------------------------------------------
+    // --- Os::FileSystem ------------------------------------------------------------
     "fs GET_PATH_TYPE /cf/probe/f -> OP_OK 0",
     "fs GET_PATH_TYPE /cf/probe/none -> DOESNT_EXIST 3",
     "fs GET_PATH_TYPE /cf/probe/f/x -> DOESNT_EXIST 3",
@@ -222,8 +219,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "fs RENAME /cf/probe/m2 /cf/probe/m -> OP_OK 0",
     "fs RENAME /cf/probe/m /cf/probe/m -> OP_OK 0",
     "fs RENAME /cf/probe /cf/probe/e/in -> OTHER_ERROR 0",
-    // --- Across the volumes
-    // --------------------------------------------------------
+    // --- Across the volumes --------------------------------------------------------
     "fs RENAME /cf/probe/m /ram/probe/m -> EXDEV_ERROR 0",
     "fs GET_PATH_TYPE /cf/probe/m -> OP_OK 0",
     "fs GET_PATH_TYPE /ram/probe/m -> DOESNT_EXIST 3",
@@ -252,8 +248,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "write tail -> OP_OK 4",
     "size -> OP_OK 24 OP_OK 24",
     "close ->",
-    // --- A trailing slash names a directory only
-    // -----------------------------------
+    // --- A trailing slash names a directory only -----------------------------------
     "fs GET_PATH_TYPE /cf/probe/m/ -> DOESNT_EXIST 3",
     "fs GET_FILE_SIZE /cf/probe/m/ -> DOESNT_EXIST 0",
     "fs REMOVE_DIRECTORY /cf/probe/m/ -> DOESNT_EXIST 0",
@@ -270,8 +265,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "fs GET_PATH_TYPE /cf/probe/x -> DOESNT_EXIST 3",
     "open /cf/probe/e/ OPEN_READ -> OP_OK",
     "close ->",
-    // --- Rename onto an open file, and of an open directory
-    // -------------------------
+    // --- Rename onto an open file, and of an open directory -------------------------
     "open /cf/probe/o1 OPEN_CREATE -> OP_OK",
     "write old -> OP_OK 3",
     "close ->",
@@ -292,8 +286,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "dirlist -> a NO_MORE_FILES",
     "dirclose ->",
     "fs RENAME /cf/probe/e2 /cf/probe/e -> OP_OK 0",
-    // --- Paths on no volume
-    // --------------------------------------------------------
+    // --- Paths on no volume --------------------------------------------------------
     "fs GET_FREE_SPACE /nowhere -> INVALID_PATH 0",
     "fs GET_PATH_TYPE /nowhere/x -> INVALID_PATH 3",
     "fs GET_PATH_TYPE / -> INVALID_PATH 3",
@@ -315,8 +308,7 @@ static const char *const CFS_FILE_SCENARIO[] = {
     "diropen /nowhere/x READ -> OTHER_ERROR",
     "diropen /nowhere/x CREATE_IF_MISSING -> OTHER_ERROR",
     "diropen / READ -> OTHER_ERROR",
-    // --- Clean up
-    // ------------------------------------------------------------------
+    // --- Clean up ------------------------------------------------------------------
     "fs REMOVE_FILE /ram/probe/c -> OP_OK 0",
     "fs REMOVE_DIRECTORY /ram/probe -> OP_OK 0",
     "fs REMOVE_FILE /cf/probe/e/a -> OP_OK 0",
