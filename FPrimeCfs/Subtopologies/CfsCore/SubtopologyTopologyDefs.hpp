@@ -1,7 +1,6 @@
 #ifndef CFSCORESUBTOPOLOGY_DEFS_HPP
 #define CFSCORESUBTOPOLOGY_DEFS_HPP
 
-#include "FPrimeCfs/CfsSysLog/CfsSysLogAssertHook.hpp"
 #include "FPrimeCfs/Subtopologies/CfsCore/CfsCoreConfig/FppConstantsAc.hpp"
 
 namespace CfsCore {

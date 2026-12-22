@@ -47,7 +47,7 @@ The reusable components and topologies provided by F Prime can be used to constr
 | CfsSystemTime | Time component backed by cFS time services (CFE_TIME).        | [CfsSystemTime](./FPrimeCfs/CfsSystemTime/docs/sdd.md) |
 | CfsFatalHandler | FATAL handler that stops the hosting cFS application through cFE ES; cFS keeps running. | [CfsFatalHandler](./FPrimeCfs/CfsFatalHandler/docs/sdd.md) |
 | PollingTimer | Rate group timer that is polled by the main program loop.       | [PollingTimer](./FPrimeCfs/PollingTimer/docs/sdd.md) |
-| CfsSysLog    | Library, not a component: writes F Prime assert text to the cFE ES system log; offers a writer for other failure text. | [CfsSysLog](./FPrimeCfs/CfsSysLog/docs/sdd.md) |
+| CfsSysLog    | Library, not a component: writes text to the cFE ES system log; `CfsFatalHandler` records each FATAL with it. | [CfsSysLog](./FPrimeCfs/CfsSysLog/docs/sdd.md) |
 
 ## Subtopologies
 

@@ -1,13 +1,16 @@
 """cfs_syslog_integration_test.py:
 
-Integration tests for CfsSysLog against a running cFS system hosting an F Prime application
-that includes the CfsCore subtopology, on the stock F Prime GDS integration test API (the
-`fprime_test_api` fixture).
+Integration tests for the CfsSysLog writer against a running cFS system hosting an F Prime
+application that includes the CfsCore subtopology, on the stock F Prime GDS integration test
+API (the `fprime_test_api` fixture). The writer's only caller in CfsCore is
+FPrimeCfs.CfsFatalHandler, so the tests raise a FATAL and read what it wrote.
 
 The tests need a deployment with a command that fails an FW_ASSERT with one U32 argument, the
 value the assertion reports: FPrimeApp.fatalTrigger.TRIGGER_ASSERT in the fprime_cfs_reference
-deployment, whose test/int/test_cfs_syslog.py runs these tests. The assertion becomes a FATAL
-event, and the FPrimeCfs.CfsFatalHandler of CfsCore stops the F Prime application only.
+deployment, whose test/int/test_cfs_syslog.py runs these tests. Svc::AssertFatalAdapter makes
+the assertion a FATAL event, and the FPrimeCfs.CfsFatalHandler of CfsCore writes the ID of
+that event to the ES system log and stops the F Prime application only. The assertion text
+itself is not written to the system log: it is on the cFS console and in the FATAL event.
 
 The test API sees what the F Prime dictionary describes. Two things are read elsewhere:
 
@@ -39,8 +42,7 @@ import pytest
 from fprime_cfs.packets import build_command_packet
 
 ASSERT_COMMAND = os.environ.get("CFS_ASSERT_COMMAND", "FPrimeApp.fatalTrigger.TRIGGER_ASSERT")
-# cFS keeps the system log across restarts of the executable on one host, so each run asserts
-# with its own argument to tell its entry from those of earlier runs
+# Each run asserts with its own argument, to tell its assertion from those of earlier runs
 ASSERT_VALUE = 100000 + (int(time.time()) % 900000)
 # Text of the assertion: file, line and the argument
 ASSERT_TEXT = rf'Assert: "[^"\n]*:\d+" {ASSERT_VALUE}\b'
@@ -156,63 +158,77 @@ def assertion_run(fprime_test_api_session, cfs_console):
             dump.unlink()
 
 
-def test_assert_text_in_system_log_dump(assertion_run):
-    """REQ-CFSSYSLOG-016: the assertion's text is one entry of the ES system log dump"""
-    entries = re.findall(ENTRY_TIME + ASSERT_TEXT, assertion_run["dump"])
-    assert len(entries) == 1, f"Expected one entry '{ASSERT_TEXT}' in the dump:\n{assertion_run['dump']}"
+def fatal_event(run):
+    """The AF_ASSERT_1 FATAL event of the commanded assertion"""
+    fatals = [event for event in run["events"] if event.get_template().get_name() == "AF_ASSERT_1"]
+    assert len(fatals) == 1, f"Expected one AF_ASSERT_1 event, received {run['events']}"
+    return fatals[0]
 
 
-def test_hook_forwards_to_assert_fatal_adapter(assertion_run):
-    """REQ-CFSSYSLOG-017: the hook is the registered one and forwards to Svc::AssertFatalAdapter
+def fatal_trace(run):
+    """System log line CfsFatalHandler writes for the FATAL event of the commanded assertion"""
+    return f"CfsFatalHandler: FATAL 0x{fatal_event(run).get_id():x} handled; requesting ES exit"
 
-    The system log entry shows the hook was the registered one. The adapter's own outputs show
-    it still handled the assertion: its Fw::Logger line on the console and its FATAL event,
-    with the argument of the assertion, at the ground.
+
+def test_fatal_id_in_system_log_dump(assertion_run):
+    """The writer's entry is in the ES system log dump: the ID of the assertion's FATAL event
+
+    cFS keeps the system log across the FATALs of earlier tests, so the entry of this run is
+    told by the console, which holds the echo of every entry written since the command.
     """
-    assert re.search(ENTRY_TIME + ASSERT_TEXT, assertion_run["dump"])
+    trace = fatal_trace(assertion_run)
+    echoes = re.findall(FATAL_TRACE, assertion_run["console"])
+    assert echoes == [trace], f"Expected one '{trace}' on the console, found {echoes}"
+    entries = re.findall(ENTRY_TIME + FATAL_TRACE, assertion_run["dump"])
+    assert entries, f"Expected a FATAL trace in the dump:\n{assertion_run['dump']}"
+    # The last FATAL of the log is the one of this run
+    assert entries[-1].endswith(trace), f"Expected '{trace}' as the last FATAL trace in:\n{assertion_run['dump']}"
+
+
+def test_assert_text_on_console_and_in_fatal_event(assertion_run):
+    """The assertion text is where Svc::AssertFatalAdapter puts it
+
+    Its Fw::Logger line is on the console and its FATAL event, with the argument of the
+    assertion, is at the ground.
+    """
     assert re.search(r"^" + ASSERT_TEXT + r"\s*$", assertion_run["console"], re.MULTILINE)
-    fatals = [event for event in assertion_run["events"] if event.get_template().get_name() == "AF_ASSERT_1"]
-    assert len(fatals) == 1, f"Expected one AF_ASSERT_1 event, received {assertion_run['events']}"
-    assert str(fatals[0].get_severity()) == "EventSeverity.FATAL", fatals[0].get_severity()
+    fatal = fatal_event(assertion_run)
+    assert str(fatal.get_severity()) == "EventSeverity.FATAL", fatal.get_severity()
     # AF_ASSERT_1(file, line, arg1)
-    assert fatals[0].get_args()[2].val == ASSERT_VALUE
+    assert fatal.get_args()[2].val == ASSERT_VALUE
 
 
-def test_logger_output_not_in_system_log(assertion_run):
-    """Fw::Logger output stays on the console: the adapter's line adds no system log entry"""
-    assert len(re.findall(ASSERT_TEXT, assertion_run["dump"])) == 1
-    # The only FATAL text of the system log is what FPrimeCfs.CfsFatalHandler writes: no other
-    # text of the FATAL adds an entry
+def test_assert_text_not_in_system_log(assertion_run):
+    """Fw::Logger output stays on the console: the assertion text adds no system log entry"""
+    assert not re.search(ASSERT_TEXT, assertion_run["dump"]), f"Assertion text in:\n{assertion_run['dump']}"
+    # The only FATAL text of the system log is what FPrimeCfs.CfsFatalHandler writes
     fatal_lines = [line for line in assertion_run["dump"].splitlines() if "FATAL" in line]
     for line in fatal_lines:
-        assert re.fullmatch(ENTRY_TIME + f"({FATAL_TRACE}|{FATAL_RETURNED})", line), f"Unexpected system log entry: {line}"
+        # The first entry follows the header of the dump file on its line
+        assert re.search(ENTRY_TIME + f"({FATAL_TRACE}|{FATAL_RETURNED})$", line), f"Unexpected system log entry: {line}"
 
 
 def test_assert_stops_only_application(assertion_run):
     """The assertion ends as a FATAL that stops the F Prime application and leaves cFS running
 
-    Path: CfsSysLog hook -> Svc::AssertFatalAdapter -> FATAL event -> FPrimeCfs::CfsFatalHandler
-    -> CFE_ES_ExitApp.
+    Path: Svc::AssertFatalAdapter -> FATAL event -> FPrimeCfs::CfsFatalHandler -> CFE_ES_ExitApp.
     """
     console = assertion_run["console"]
     dump = assertion_run["dump"]
     assert assertion_run["exited"], f"ES did not complete the exit of {APP}; console:\n{console[-3000:]}"
-    # In the system log the assertion text comes first, then the trace of the FATAL handler,
-    # then the exit request ES records
-    text = re.search(ENTRY_TIME + ASSERT_TEXT, dump)
-    assert text, f"Expected the assertion in:\n{dump}"
-    after = dump[text.end() :]
+    # In the system log the trace of the FATAL handler comes first, then the exit request ES
+    # records. The trace of this run is the last one of the log
+    traces = list(re.finditer(ENTRY_TIME + re.escape(fatal_trace(assertion_run)), dump))
+    assert traces, f"Expected the FATAL trace in:\n{dump}"
+    after = dump[traces[-1].end() :]
     request = re.search(ENTRY_TIME + re.escape(EXIT_REQUESTED), after)
-    assert request, f"Expected the exit request after the assertion in:\n{dump}"
-    # Exactly one FATAL is handled between the assertion and the exit request, and no exit returned
-    traces = re.findall(FATAL_TRACE, after[: request.start()])
-    assert len(traces) == 1, f"Expected one FATAL trace between the assertion and the exit request in:\n{dump}"
+    assert request, f"Expected the exit request after the FATAL trace in:\n{dump}"
+    # No exit returned, and nothing from the handler after the exit request
     assert not re.search(FATAL_RETURNED, after[: request.start()])
-    # After the exit request: nothing from the handler
     late = after[request.end() :]
     assert not re.search(FATAL_TRACE, late), f"FATAL trace after the exit request in:\n{dump}"
     assert not re.search(FATAL_RETURNED, late), f"Returned exit after the exit request in:\n{dump}"
-    # No assertion other than the commanded one, on the console or in the system log
+    # No assertion other than the commanded one on the console
     asserts = re.findall(r"^.*Assert: .*$", console, re.MULTILINE)
     others = [line for line in asserts if not re.search(ASSERT_TEXT, line)]
     assert not others, f"Unexpected assertion: {others}"
