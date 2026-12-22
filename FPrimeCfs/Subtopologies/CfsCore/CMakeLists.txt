@@ -13,4 +13,5 @@ register_fprime_module(
     INTERFACE
     DEPENDS
         FPrimeCfs_Subtopologies_CfsCore_CfsCoreConfig
+        FPrimeCfs_CfsSysLog
 )
