@@ -10,10 +10,14 @@
 #   Os_RawTime_Cfs            Os::RawTime on the OSAL monotonic clock
 #   Os_Console_Cfs            Os::Console on OS_printf
 #
-# Each service is selected at compile time for the whole build: choose the
-# implementations in a configuration module with:
+# Each service is selected at compile time for the whole build. The configuration module of this library
+# (config/FPrimeCfsConfig) chooses all six, so a project need not list them. To replace one, choose another
+# implementation of the same service in the project's configuration module, which is registered later and wins:
 #
-#     register_fprime_config(... CHOOSES_IMPLEMENTATIONS Os_Task_Cfs Os_File_Cfs ...)
+#     register_fprime_config(... CHOOSES_IMPLEMENTATIONS Os_File_MyProject ...)
+#
+# An implementation already chosen earlier in the build (the platform's Os_File_Posix) cannot be chosen again:
+# F Prime drops the repeated choice without a message.
 #
 ####
 
