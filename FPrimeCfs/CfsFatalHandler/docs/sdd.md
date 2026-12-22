@@ -183,7 +183,8 @@ the handler runs inside the event's `Log` port call and does not return, so the 
 
 Observed in the CfsSysLog integration test (assertion commanded with `FPrimeApp.fatalTrigger.TRIGGER_ASSERT`
 on the command dispatcher task): the same sequence as for the commanded FATAL, with the assertion text
-before the FATAL trace, and no second assertion or FATAL during the ES clean-up.
+on the cFS console and in the FATAL event but not in the system log, and no second assertion or FATAL
+during the ES clean-up.
 
 Observed once, with an assertion injected by a debugger into a task waiting on its queue (not a test of
 this repository): a second FATAL was announced during the ES clean-up by that task, whose ES task record

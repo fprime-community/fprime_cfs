@@ -52,13 +52,16 @@ FPrimeCfs/Os/Cfs/
 ```
 
 `Os::Task` is selected at compile time for the whole build, so the
-implementation is chosen in a configuration module, not per deployment:
+implementation is chosen in a configuration module, not per deployment. The
+configuration module of this library (`config/FPrimeCfsConfig`) chooses it,
+so a project need not:
 
 ```cmake
 register_fprime_config(
     ...
     CHOOSES_IMPLEMENTATIONS
         Os_Task_Cfs
+        ...
 )
 ```
 

@@ -1,16 +1,14 @@
 ####
 # F Prime CMakeLists.txt:
 #
-# Registers the cFE ES system log writer and its assert hook. See docs/sdd.md.
+# Registers the cFE ES system log writer. See docs/sdd.md.
 ####
 
 register_fprime_module(
     SOURCES
         "${CMAKE_CURRENT_LIST_DIR}/CfsSysLog.cpp"
-        "${CMAKE_CURRENT_LIST_DIR}/CfsSysLogAssertHook.cpp"
     HEADERS
         "${CMAKE_CURRENT_LIST_DIR}/CfsSysLog.hpp"
-        "${CMAKE_CURRENT_LIST_DIR}/CfsSysLogAssertHook.hpp"
     DEPENDS
         Fw_Types
         config_FPrimeCfsConfig

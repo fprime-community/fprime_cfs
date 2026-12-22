@@ -242,17 +242,27 @@ matching `Os::<Service>Interface`. `selection/<Service>Selection.hpp` names it
 `config/<Service>Selection.hpp` when the implementation is chosen, so the
 choice is made at compile time with no virtual dispatch through a delegate.
 
-| CMake implementation | Services | Choose with |
+| CMake implementation | Services | F Prime alternative |
 |---|---|---|
-| `Os_File_Cfs` | `File`, `FileSystem`, `Directory` | `CHOOSES_IMPLEMENTATIONS Os_File_Cfs` |
-| `Os_Mutex_Cfs` | `Mutex`, `ConditionVariable` | `CHOOSES_IMPLEMENTATIONS Os_Mutex_Cfs` |
-| `Os_CountingSemaphore_Cfs` | `CountingSemaphore` | `CHOOSES_IMPLEMENTATIONS Os_CountingSemaphore_Cfs` |
-| `Os_RawTime_Cfs` | `RawTime` | `CHOOSES_IMPLEMENTATIONS Os_RawTime_Cfs` |
-| `Os_Console_Cfs` | `Console` | `CHOOSES_IMPLEMENTATIONS Os_Console_Cfs` |
+| `Os_File_Cfs` | `File`, `FileSystem`, `Directory` | `Os_File_Posix` |
+| `Os_Mutex_Cfs` | `Mutex`, `ConditionVariable` | `Os_Mutex_Posix` |
+| `Os_CountingSemaphore_Cfs` | `CountingSemaphore` | `Os_CountingSemaphore_Posix` |
+| `Os_RawTime_Cfs` | `RawTime` | `Os_RawTime_Posix` |
+| `Os_Console_Cfs` | `Console` | `Os_Console_Posix` |
+
+The configuration module of this library (`config/FPrimeCfsConfig`) chooses
+all five and `Os_Task_Cfs`, so a project using the library gets them without
+listing them. A project replaces one by choosing another implementation of
+the same services in its own configuration module: project configuration is
+registered after library configuration and the last choice wins. The
+replacement must be an implementation not chosen earlier in the build, such
+as a project's own or `Os_File_Stub`. Choosing the platform's implementation
+again (`Os_File_Posix` on Linux) is silently ignored, because F Prime removes
+a repeated choice and keeps the first.
 
 The groups follow F Prime's own (`Os_File_Posix`, `Os_Mutex_Posix`). Each is
 registered separately; only the combination of all five, with `Os_Task_Cfs`,
-has been built and run. `Os::Queue` stays on `Os_Generic_PriorityQueue`.
+has been run. `Os::Queue` stays on `Os_Generic_PriorityQueue`.
 
 The implementation headers include no OSAL header, because they are visible to
 every module that uses the `Os` layer. OSAL object ids are stored as `U32`
@@ -384,11 +394,10 @@ are the ones named `FpMut_`, `FpCnd_` and `FpSem_`. With
 the OSAL defaults of 20 mutexes and 4 condition variables it asserts while
 loading the application. A deployment that selects `Os_Mutex_Cfs` must
 therefore set `OSAL_CONFIG_MAX_MUTEXES` and `OSAL_CONFIG_MAX_CONDVARS` in its
-`default_osconfig.cmake`. The reference needs two companion changes, neither
-of which is in this repository: `fprime_cfs_reference` sets the limits to 128
-and 64 in `fprime_cfs_reference_defs/default_osconfig.cmake`, and `fprime_app`
-chooses the implementations in `fprime_config/config/CMakeLists.txt`.
-REQ-OSCFS-038 is verified with both applied.
+`default_osconfig.cmake`. The reference needs one companion change that is
+not in this repository: `fprime_cfs_reference` sets the limits to 128 and 64
+in `fprime_cfs_reference_defs/default_osconfig.cmake`. REQ-OSCFS-038 is
+verified with it applied.
 
 ### 4.7 Unit testing
 

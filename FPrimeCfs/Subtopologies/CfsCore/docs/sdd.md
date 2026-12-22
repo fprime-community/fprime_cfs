@@ -24,7 +24,7 @@ app. It is modeled after the F Prime `CdhCore` subtopology with cFS-specific cho
 | `$health` | `Svc.Health` | Ping-based health monitoring |
 | `version` | `Svc.Version` | Version reporting |
 | `evsMirror` | `FPrimeCfs.EvsMirror` | Text logger replacement |
-| `fatalAdapter` | `Svc.AssertFatalAdapter` | Assert-to-FATAL adapter; its configuration phase installs the [CfsSysLog](../../../CfsSysLog/docs/sdd.md) assert hook, which writes each assert text to the cFE ES system log before the adapter handles it |
+| `fatalAdapter` | `Svc.AssertFatalAdapter` | Assert-to-FATAL adapter: reports each failed assertion as a FATAL event |
 | `fatalHandler` | `FPrimeCfs.CfsFatalHandler` | Defined in `CfsCoreConfig/CfsCoreFatalHandlerConfig.fpp` |
 | `schAppDriver` | `FPrimeCfs.SchAppDriver` | cFS scheduler-driven rate group driver |
 | `cfsTime` | `FPrimeCfs.CfsSystemTime` | cFS-backed time provider |
