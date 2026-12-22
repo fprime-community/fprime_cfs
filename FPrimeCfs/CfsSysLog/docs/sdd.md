@@ -5,8 +5,8 @@
 `CfsSysLog` puts the text of F Prime failures into the cFE Executive Services
 (ES) system log, the bounded in-memory text log that cFS keeps for low-level
 errors and that operators dump with ES commands. It has two parts. The writer
-takes a message and writes it to the system log; `CfsFatalHandler`, a separate
-change (see 3.4), will call it to record its FATAL trace. The assert hook is an `Fw::AssertHook` that writes the
+takes a message and writes it to the system log; `CfsFatalHandler`
+(see 3.4) calls it to record its FATAL trace. The assert hook is an `Fw::AssertHook` that writes the
 text of each failed `FW_ASSERT` through the writer, except one raised by a
 task already handling an assertion, and then lets the hook registered before
 it, normally `Svc::AssertFatalAdapter`, handle the assertion. With no earlier hook it stops the hosting cFS application through
@@ -75,7 +75,7 @@ External References
 | OSAL task API, `src/os/inc/osapi-task.h` | nasa/osal commit d2d877a (`OS_TaskDelay`, `OS_TaskGetId`) | ICD | task delay, calling task ID |
 | OSAL console API, `src/os/inc/osapi-printf.h` | nasa/osal commit d2d877a (`OS_printf`) | ICD | console echo of each entry, made by cFE |
 | OSAL ID map API, `src/os/inc/osapi-idmap.h`, `osconfig.h` | nasa/osal commit d2d877a (`OS_ObjectIdToArrayIndex`, `OS_MAX_TASKS`) | ICD | index of a task ID, below `OS_MAX_TASKS`; error status for a non-task ID |
-| `FPrimeCfs.CfsFatalHandler` design, `FPrimeCfs/CfsFatalHandler/docs/sdd.md` | a separate change, not yet in this repository | SDD | FATAL trace write, ES exit on a FATAL |
+| `FPrimeCfs.CfsFatalHandler` design, `FPrimeCfs/CfsFatalHandler/docs/sdd.md` | this repository | SDD | FATAL trace write, ES exit on a FATAL |
 
 ## 3. Design
 
@@ -214,17 +214,19 @@ Changes outside the module:
 | `FPrimeCfs/Subtopologies/CfsCore/SubtopologyTopologyDefs.hpp` | Includes `FPrimeCfs/CfsSysLog/CfsSysLogAssertHook.hpp` |
 | `FPrimeCfs/Subtopologies/CfsCore/CMakeLists.txt` | Depends on `FPrimeCfs_CfsSysLog` |
 | `config/FPrimeCfsConfig/CMakeLists.txt` | Registers `CfsSysLogCfg.hpp` as a configuration header |
+| `.github/workflows/ci.yml` | Runs the integration tests of `fprime_cfs_reference` at its `devel` branch. They include `test/int/cfs_syslog_integration_test.py` from the reference revision that adds `test/int/test_cfs_syslog.py`; until that revision is on `devel` no workflow of this repository runs the test |
 | `README.md` | Lists the library |
 | `FPrimeCfs/Subtopologies/CfsCore/docs/sdd.md` | States that `fatalAdapter` installs the hook |
+| `.gitignore` | Ignores Python bytecode caches |
 
 The module links the cFE `core_api` target when it exists; otherwise, in the
 F Prime unit-test build, it compiles against the stub `cfe.h` of its
 `test/ut/stubs` directory.
 
-`FPrimeCfs.CfsFatalHandler` is a separate change, designed in
-`FPrimeCfs/CfsFatalHandler/docs/sdd.md`; it is not in this change, where
-`CfsCore` still instantiates `Svc.FatalHandler`. Its design writes the FATAL
-trace through one private helper, `writeSysLog`, whose body is the single call
+`FPrimeCfs.CfsFatalHandler`, designed in
+[its SDD](../../CfsFatalHandler/docs/sdd.md), is the FATAL handler `CfsCore`
+instantiates. It writes the FATAL trace through one private helper,
+`writeSysLog`, whose body is the single call
 `FPrimeCfs::CfsSysLog::write(message)`; its module depends on
 `FPrimeCfs_CfsSysLog`. The FATAL trace write and the ES exit of the first
 diagram in section 5 are that component's requirements, not this module's.
@@ -289,9 +291,8 @@ None. The system log is read with the cFE ES system log commands.
 
 ## 5. Example Uses
 
-Forwarded assertion once `FPrimeCfs.CfsFatalHandler` (section 3.4) is the
-FATAL handler of `CfsCore`. In this change `CfsCore` instantiates
-`Svc.FatalHandler` in its place, which ends the whole cFS process:
+Forwarded assertion, with `FPrimeCfs.CfsFatalHandler` (section 3.4) as the
+FATAL handler of `CfsCore`:
 
 ```mermaid
 sequenceDiagram
@@ -343,7 +344,7 @@ sequenceDiagram
 | Embedded NUL | Text after the first NUL byte of a message is not written. |
 | Returned ES exit, non-core task | The calling task is held and never released, with any guarded-port lock it holds. At cFE c5fb2b4 ES itself holds an external-application task and returns only for a core application or a task it does not know, so the hook's hold is reached only for a task ES does not know, on which ES exit cannot stop the application, or if a later cFE changes that. |
 | Returned ES exit, core task | On a cFE core task `doAssert` returns and the code after the failed `FW_ASSERT` runs, unless `FW_ASSERTIONS_ALWAYS_ABORT` is set, which ends the cFS process. |
-| FATAL handler in this change | `CfsCore` instantiates `Svc.FatalHandler`, so a forwarded assertion's FATAL ends the whole cFS process, after its text is in the system log. Stopping only the application needs `FPrimeCfs.CfsFatalHandler` (section 3.4). |
+| FATAL handler | `CfsCore` instantiates `FPrimeCfs.CfsFatalHandler` (section 3.4), so a forwarded assertion's FATAL stops only the hosting application, after its text is in the system log. A project that puts `Svc.FatalHandler` in its place ends the whole cFS process instead. |
 | Forwarded assertion | With `Svc::AssertFatalAdapter` as the earlier hook, the FATAL handler runs on the asserting task inside `reportAssert`. Where its ES exit does not return, `doAssert` is not reached and the task's `m_handling` element stays `true` until `install()` runs again. When no FATAL reaches the handler (adapter `Log` port not yet connected, more than `FW_ASSERT_COUNT_MAX` assertions in progress, `FatalAnnounce` not connected) or the handler returns, `doAssert` returns and the task runs on past the failed `FW_ASSERT`. In the first two cases the adapter calls C `assert(false)`, which ends the cFS process unless `NDEBUG` is defined. This is core F Prime behavior with that adapter. |
 | Assertions before registration | An assertion raised before `CfsCore` runs its configuration phase (`configComponents`), such as one in a component `init`, in connecting components or in command registration, is not written to the system log. |
 | Blocking | `CFE_ES_WriteToSysLog`, `CFE_ES_ExitApp`, `CFE_ES_GetAppID` and `CFE_ES_GetAppInfo` take the ES shared-data lock, and the console echo takes the OSAL console lock. An assertion raised while the calling task holds one of them does not complete. |
@@ -378,10 +379,22 @@ Unit tests, `test/ut/CfsSysLogTestMain.cpp`, against the stubs of 3.6:
 REQ-CFSSYSLOG-012 and REQ-CFSSYSLOG-019 are verified by inspection of
 `CfsSysLog.hpp` and `CfsSysLogCfg.hpp`.
 
-REQ-CFSSYSLOG-016 and REQ-CFSSYSLOG-017 are verified by integration test
-against a running cFS system. That test is not in this change: it commands an
-assertion and reads the ES system log dump afterwards, which needs cFS to keep
-running after the assertion. With `Svc.FatalHandler` the assertion ends the
-cFS process and the system log with it. The test, and the commanded assertion
-of the reference deployment it uses, are added with
-`FPrimeCfs.CfsFatalHandler` (section 3.4).
+Integration tests, `test/int/cfs_syslog_integration_test.py`, run against a
+running cFS system hosting an F Prime application that includes `CfsCore`,
+on the stock F Prime GDS integration test API (`fprime_test_api`). They need a
+command that fails an `FW_ASSERT` with one `U32` argument:
+`FPrimeApp.fatalTrigger.TRIGGER_ASSERT` of the `fprime_cfs_reference`
+deployment, whose `test/int/test_cfs_syslog.py` runs these tests and starts
+the application again afterwards. The test commands the assertion, sends the
+ES `WRITE_SYSLOG` command through CI_LAB and reads the dump file and the cFS
+console output, neither of which the test API sees. The assertion's FATAL
+makes `FPrimeCfs.CfsFatalHandler` stop the application; the test sends the
+dump command after ES reports the end of that exit, so the dump also shows
+that cFS keeps running.
+
+| Test | Requirements |
+|---|---|
+| `test_assert_text_in_system_log_dump` | 016 |
+| `test_hook_forwards_to_assert_fatal_adapter` | 017; shown by behavior: the system log entry (the hook was the registered one), and the adapter's console line and `AF_ASSERT_1` FATAL event with the commanded argument (the hook forwarded). The test does not read the hook pointers of the process |
+| `test_logger_output_not_in_system_log` | none; `Fw::Logger` output adds no system log entry: the only FATAL text is the `CfsFatalHandler` trace |
+| `test_assert_stops_only_application` | none; assertion text, exactly one FATAL trace and the ES exit request are in the dump in that order, nothing from the FATAL handler follows the exit request, no other assertion is on the console, and the cFS process keeps its process ID |

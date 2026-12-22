@@ -20,6 +20,11 @@ endif()
 # because cFS builds apps as shared libraries. Only the final app should be shared (not intermediate F Prime
 # libraries). This means we cannot get away with just setting BUILD_SHARED_LIBS to ON.
 target_compile_options("${FPRIME_GLOBAL_INTERFACE_TARGET}" INTERFACE -fPIC)
+# GCC gives the static data of inline functions and templates the STB_GNU_UNIQUE binding. The dynamic loader never
+# unloads a shared object that defines such a symbol, so after cFE ES deletes the app (e.g. after a FATAL) a later
+# ES start would find the static objects of the previous run, components included, still constructed and
+# initialized. Without the binding ES unloads the app and a start loads it anew.
+target_compile_options("${FPRIME_GLOBAL_INTERFACE_TARGET}" INTERFACE $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>)
 
 add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/config/FPrimeCfsConfig")
 add_fprime_subdirectory("${CMAKE_CURRENT_LIST_DIR}/FPrimeCfs")
