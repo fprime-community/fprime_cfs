@@ -2,6 +2,12 @@
 # this revision of fprime_cfs into it via fprime-actions/external-repository-setup:
 #   1. Build and run the unit tests for all fprime_cfs components
 #   2. Build the fprime_cfs_reference external project and run its GDS integration tests
+#
+# The reference is taken at its devel branch. Its test/int runs the tests of this repository that
+# need the running deployment (CfsSysLog test/int, the Os/Cfs file scenario on the POSIX OSAL, the
+# restart of the application after a FATAL) from the revision of fprime_cfs_reference that adds
+# test_cfs_syslog.py, test_osal_file_services.py and test_es_restart.py; before that revision is
+# on devel this workflow does not run them.
 
 name: "CI"
 

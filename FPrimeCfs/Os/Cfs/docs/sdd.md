@@ -17,6 +17,8 @@ application context fails from F Prime task contexts. Observed consequences:
 - `CFE_EVS_SendEventWithAppID` is silently filtered, because
   `EVS_IsFiltered` -> `CFE_EVS_GetTypeEnable` re-resolves the calling task via
   `CFE_ES_GetAppID`.
+- `FPrimeCfs.CfsFatalHandler` cannot stop the application on a FATAL: `CFE_ES_ExitApp` does not
+  resolve the calling task (see the [CfsFatalHandler SDD](../../../CfsFatalHandler/docs/sdd.md)).
 
 Creating F Prime tasks as ES child tasks gives every F Prime task an ES task
 record, so `CFE_ES_GetAppID` (and every API built on it) resolves correctly on

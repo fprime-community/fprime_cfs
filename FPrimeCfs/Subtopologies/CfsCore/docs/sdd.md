@@ -11,6 +11,8 @@ app. It is modeled after the F Prime `CdhCore` subtopology with cFS-specific cho
 - The `FPrimeCfs.SchAppDriver` converts cFS scheduler (SCH) messages into rate group cycles.
 - The `Svc.EventManager` downlinks events as F Prime event packets, in addition to the EVS mirroring provided by
   `evsMirror`.
+- FATAL events are handled by the `FPrimeCfs.CfsFatalHandler`, which stops the hosting cFS application through
+  `CFE_ES_ExitApp` and leaves the cFS process running (`Svc.FatalHandler` ends the process).
 
 ## Instances
 
@@ -23,7 +25,7 @@ app. It is modeled after the F Prime `CdhCore` subtopology with cFS-specific cho
 | `version` | `Svc.Version` | Version reporting |
 | `evsMirror` | `FPrimeCfs.EvsMirror` | Text logger replacement |
 | `fatalAdapter` | `Svc.AssertFatalAdapter` | Assert-to-FATAL adapter; its configuration phase installs the [CfsSysLog](../../../CfsSysLog/docs/sdd.md) assert hook, which writes each assert text to the cFE ES system log before the adapter handles it |
-| `fatalHandler` | `Svc.FatalHandler` | Defined in `CfsCoreConfig/CfsCoreFatalHandlerConfig.fpp` |
+| `fatalHandler` | `FPrimeCfs.CfsFatalHandler` | Defined in `CfsCoreConfig/CfsCoreFatalHandlerConfig.fpp` |
 | `schAppDriver` | `FPrimeCfs.SchAppDriver` | cFS scheduler-driven rate group driver |
 | `cfsTime` | `FPrimeCfs.CfsSystemTime` | cFS-backed time provider |
 
@@ -59,7 +61,10 @@ event connections instance CfsCore.events
 
 ## Fatal handling
 
-The subtopology connects `events.FatalAnnounce` to `fatalHandler.FatalReceive` internally.
+The subtopology connects `events.FatalAnnounce` to `fatalHandler.FatalReceive` internally. On a FATAL the
+[`CfsFatalHandler`](../../../CfsFatalHandler/docs/sdd.md) stops the hosting cFS application; cFS and the other
+applications keep running. This requires the `Os_Task_Cfs` implementation of `Os::Task`, so that the announcing
+task is one cFE ES can resolve.
 
 ## Configuration
 

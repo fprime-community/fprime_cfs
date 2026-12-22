@@ -1,1 +1,3 @@
 seed-history
+__pycache__/
+*.pyc
