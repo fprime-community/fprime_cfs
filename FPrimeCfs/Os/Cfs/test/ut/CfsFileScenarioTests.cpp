@@ -2,12 +2,12 @@
 // \title FPrimeCfs/Os/Cfs/test/ut/CfsFileScenarioTests.cpp
 // \brief runs the file services scenario on the OSAL fake
 //
-// test/osal-file-scenario.txt lists single Os::File, Os::Directory and
+// CfsFileScenario.hpp lists single Os::File, Os::Directory and
 // Os::FileSystem calls, each with the status and values it must return. The
 // expected results were recorded on the POSIX OSAL of a running cFS system,
-// where an integration test of the reference deployment runs the same file.
-// Running it here holds the OSAL fake of these unit tests to the behavior of
-// the real OSAL.
+// where an integration test of the reference deployment runs its own copy of
+// the same steps. Running them here holds the OSAL fake of these unit tests to
+// the behavior of the real OSAL.
 //
 // The unit test build selects the POSIX Os implementations, wrapped in the
 // interceptors of F Prime (BUILD_UT). This file alone includes the Os file
@@ -18,12 +18,12 @@
 // templates, so that the two selections are distinct types in one executable.
 // ======================================================================
 #include <algorithm>
-#include <fstream>
 #include <sstream>
 #include <string>
 #include <type_traits>
 #include <vector>
 
+#include "CfsFileScenario.hpp"
 #include "CfsOsalTest.hpp"
 #include "Fw/Types/String.hpp"
 
@@ -321,24 +321,17 @@ bool matches(const Words& actual, const Words& expected) {
 
 // REQ-OSCFS-001 to 017, 040 to 044: every call of the scenario returns on the fake what it returned on the POSIX OSAL
 TEST_F(CfsFileScenarioTest, FakeAgreesWithRealOsal) {
-    std::ifstream scenario(OSAL_FILE_SCENARIO);
-    ASSERT_TRUE(scenario.is_open()) << "Cannot open " << OSAL_FILE_SCENARIO;
-    std::string line;
-    unsigned int number = 0;
     unsigned int steps = 0;
     std::string last;
-    while (std::getline(scenario, line)) {
-        number++;
-        line = line.substr(0, line.find('#'));
+    for (const char* const entry : CFS_FILE_SCENARIO) {
+        const std::string line(entry);
         const size_t arrow = line.find("->");
         const Words step = split(line.substr(0, arrow));
-        if (step.empty()) {
-            continue;
-        }
+        ASSERT_FALSE(step.empty()) << "step " << steps << " is empty";
         const Words expected = split((arrow == std::string::npos) ? "" : line.substr(arrow + 2));
         const Words actual = this->execute(step);
         EXPECT_TRUE(matches(actual, expected))
-            << "line " << number << ": " << join(step) << " -> " << join(actual) << ", expected " << join(expected);
+            << "step " << steps << ": " << join(step) << " -> " << join(actual) << ", expected " << join(expected);
         steps++;
         last = step.at(0);
     }

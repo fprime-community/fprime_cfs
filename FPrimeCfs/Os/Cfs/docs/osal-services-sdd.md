@@ -413,15 +413,17 @@ mutexes, condition variables, raw time and the console, and, through
 directories and the file system; it uses no counting semaphore.
 
 The fake and the POSIX OSAL are held to the same file, directory and file
-system results by one scenario file, `test/osal-file-scenario.txt`: single
-`Os::File`, `Os::Directory` and `Os::FileSystem` calls, each with the result
-recorded on the POSIX OSAL of the running reference deployment (`/cf` on
-ext4, `/ram` on tmpfs). The integration test
-`test/int/test_osal_file_services.py` of `fprime_cfs_reference` runs the file
-on the running system; `test/ut/CfsFileScenarioTests.cpp` runs it on the fake,
-through `Os::File`, `Os::Directory` and `Os::FileSystem` bound to the
-`Cfs<Service>` classes. A difference fails the one or the other. The scenario
-covers every open mode, read, write, seek, size and position, directory
+system results by one scenario: single `Os::File`, `Os::Directory` and
+`Os::FileSystem` calls, each with the result recorded on the POSIX OSAL of the
+running reference deployment (`/cf` on ext4, `/ram` on tmpfs). The scenario
+exists as two copies. `test/ut/CfsFileScenario.hpp` holds the steps that
+`test/ut/CfsFileScenarioTests.cpp` runs on the fake, through `Os::File`,
+`Os::Directory` and `Os::FileSystem` bound to the `Cfs<Service>` classes. The
+integration test `test/int/test_osal_file_services.py` of
+`fprime_cfs_reference` holds the same steps and runs them on the running
+system. That test also reads the steps out of `CfsFileScenario.hpp` in its
+`fprime_cfs` checkout and fails when they differ from its own, so a step
+changed in one copy must be changed in the other. The scenario covers every open mode, read, write, seek, size and position, directory
 creation, listing, rewind and removal, rename and move within a volume and
 between `/cf` and `/ram`, copy, append, removal, sizes, path types and the
 `OS_stat` probe results of Tables 1 to 3. It does not cover a full volume,
