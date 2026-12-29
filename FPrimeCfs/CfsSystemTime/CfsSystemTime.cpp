@@ -18,30 +18,6 @@ extern "C" {
 
 namespace FPrimeCfs {
 
-namespace {
-
-//! Days from 1970-01-01 to January 1st of a year (Gregorian calendar, year >= 1970)
-constexpr I64 daysToYear(I64 year) {
-    return (365 * (year - 1970)) + ((year - 1969) / 4) - ((year - 1901) / 100) + ((year - 1601) / 400);
-}
-
-//! The cFE mission epoch as Unix time in seconds
-constexpr I64 CFE_EPOCH_UNIX_SECONDS =
-    ((((((daysToYear(CFE_MISSION_TIME_EPOCH_YEAR) + CFE_MISSION_TIME_EPOCH_DAY - 1) * 24) +
-        CFE_MISSION_TIME_EPOCH_HOUR) *
-       60) +
-      CFE_MISSION_TIME_EPOCH_MINUTE) *
-     60) +
-    CFE_MISSION_TIME_EPOCH_SECOND;
-
-// The dictionary tells the ground the epoch of TB_CFS_TIME: it must be the epoch cFE counts from
-static_assert(TimeBaseEpoch::TB_CFS_TIME == CFE_EPOCH_UNIX_SECONDS,
-              "TimeBaseEpoch.TB_CFS_TIME (FpConfig.fpp) is not the cFE mission epoch CFE_MISSION_TIME_EPOCH_*");
-static_assert(CFE_MISSION_TIME_EPOCH_MICROS == 0,
-              "TimeBaseEpoch.TB_CFS_TIME is in whole seconds: CFE_MISSION_TIME_EPOCH_MICROS must be 0");
-
-}  // namespace
-
 // ----------------------------------------------------------------------
 // Component construction and destruction
 // ----------------------------------------------------------------------

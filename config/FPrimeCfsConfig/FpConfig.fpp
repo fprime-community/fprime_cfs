@@ -12,8 +12,7 @@
 # used throughout the system. This file is used to configure those types.
 #
 # fprime_cfs override of the F Prime default: adds TimeBase.TB_CFS_TIME, the
-# time base of FPrimeCfs.CfsSystemTime, and its epoch TimeBaseEpoch.TB_CFS_TIME.
-# Otherwise identical to the default.
+# time base of FPrimeCfs.CfsSystemTime. Otherwise identical to the default.
 # ======================================================================
 
 ####
@@ -100,14 +99,3 @@ dictionary enum TimeBase : FwTimeBaseStoreType {
     TB_CFS_TIME = 5          @< cFE spacecraft time (CFE_TIME_GetTime): seconds since the cFE mission epoch (CFE_MISSION_TIME_EPOCH_*, 1980-01-01 by default). Reported by FPrimeCfs.CfsSystemTime
     TB_DONT_CARE = 0xFFFF    @< Don't care value for sequences. If FwTimeBaseStoreType is changed, value should be changed (Required)
 } default TB_NONE;
-
-@ Epochs of time bases, for ground systems: each constant is named after a TimeBase constant and
-@ gives the Unix time, in whole seconds, of the instant that time base counts from
-module TimeBaseEpoch {
-
-    @ Epoch of TimeBase.TB_CFS_TIME: the cFE mission epoch (CFE_MISSION_TIME_EPOCH_*) as Unix time.
-    @ 315532800 is 1980-01-01T00:00:00Z, the cFE default. A mission with another cFE epoch overrides
-    @ this file; FPrimeCfs.CfsSystemTime fails to compile when the two disagree.
-    dictionary constant TB_CFS_TIME = 315532800
-
-}

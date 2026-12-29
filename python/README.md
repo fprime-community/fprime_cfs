@@ -58,19 +58,40 @@ downlink messages (telemetry `0x0801`, events `0x0802`, files `0x0803`, data pro
 
 ### cFS time base
 
-`FPrimeCfs.CfsSystemTime` tags F Prime times with `TimeBase.TB_CFS_TIME`: cFE spacecraft time
-(`CFE_TIME_GetTime`), in seconds since the cFE mission epoch (`CFE_MISSION_TIME_EPOCH_*`,
-1980-01-01 00:00:00 by default). The deployment dictionary carries both the time base (the
-`TimeBase` enumeration) and its epoch, the constant `TimeBaseEpoch.TB_CFS_TIME` (Unix seconds).
+`FPrimeCfs.CfsSystemTime` tags F Prime times with `TimeBase.TB_CFS_TIME` (value 5): cFE spacecraft
+time (`CFE_TIME_GetTime`), in seconds since the cFE mission epoch (`CFE_MISSION_TIME_EPOCH_*` of the
+mission configuration, 1980-01-01 00:00:00 by default). The plugins of this package do not touch
+time tags: the F Prime GDS decodes, stores and reports these times as `TB_CFS_TIME` with the seconds
+cFE counted. The GDS knows the time base from the deployment dictionary, but not its epoch, so by
+default it shows the times as raw seconds.
 
-The plugins of this package do not touch time tags. The F Prime GDS decodes, stores, logs and
-reports the times as `TB_CFS_TIME` with the seconds cFE counted, and adds the epoch only to show a
-calendar time (browser, logs, `TimeType.get_datetime`), which is then the date the cFS console
-shows. This needs an F Prime GDS that reads `TimeBaseEpoch.<time base>` constants from the
-dictionary; a GDS without that support shows `TB_CFS_TIME` times as raw seconds.
+This package ships a GDS JavaScript configuration,
+[`fprime_cfs/gds/config.js`](./src/fprime_cfs/gds/config.js), that sets the GDS `timeToStringFn` hook
+to show `TB_CFS_TIME` times as calendar time counted from the cFE epoch, which is the date the cFS
+console shows. Other time bases keep the GDS default. The GDS reads its JavaScript configuration from
+the Flask setting `JS_CONFIGURATION_FILE`, and Flask settings from the Python file named by the
+`FP_FLASK_SETTINGS` environment variable; the GDS has no command line option for either. To enable
+it, set the variable to the packaged settings file before starting `fprime-gds`:
 
-No leap second or STCF correction is applied on the ground: the time is the one cFE reports,
-counted from the epoch as the cFS console counts it.
+```bash
+export FP_FLASK_SETTINGS="$(python3 -c 'import fprime_cfs.gds.flask_settings as s; print(s.__file__)')"
+fprime-gds --communication-selection cfs-lab --framing-selection cfs ...
+```
+
+A mission with another cFE epoch copies `config.js`, edits its `CFS_EPOCH_MS` constant, and points
+`JS_CONFIGURATION_FILE` of its own settings file at the copy. The same applies to a project that
+already has a JavaScript configuration: it adds the `timeToStringFn` of `config.js` to its own.
+
+Limits, all from the GDS having one hook, for table text only:
+
+- The Events, Channels and Commanding tables show calendar time. Charts do not: the chart code reads
+  the seconds as Unix time (1970) without using the hook.
+- GDS logs (`event.log`, `channel.log`), the Python `TimeType` (`get_datetime` returns `None`) and
+  the integration test API report the time base and raw seconds
+  (`TB_CFS_TIME: 1001025.051716s, context=0`). Add the cFE epoch to the seconds to get the calendar
+  time.
+- No leap second or STCF correction is applied: the time is the one cFE reports, counted from the
+  epoch as the cFS console counts it.
 
 ## Tools
 

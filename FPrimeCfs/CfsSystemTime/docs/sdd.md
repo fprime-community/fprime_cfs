@@ -23,13 +23,12 @@ cFE telemetry headers show. It is not Unix time, so it is not reported as
 `TB_CFS_TIME` is added to the `TimeBase` enumeration by the `FpConfig.fpp` override in
 `config/FPrimeCfsConfig`. A project overriding `FpConfig.fpp` itself must carry the constant forward.
 
-The same override defines the dictionary constant `TimeBaseEpoch.TB_CFS_TIME`: the cFE mission epoch as
-Unix time in whole seconds (315532800, 1980-01-01T00:00:00Z). It tells the ground system where
-`TB_CFS_TIME` counts from, so the time is downlinked, decoded, stored and logged as `TB_CFS_TIME` and the
-epoch is used only to show a calendar time (see [python/README.md](../../../python/README.md)).
-`CfsSystemTime.cpp` computes the epoch from `CFE_MISSION_TIME_EPOCH_*` and fails to compile when the
-constant differs from it or when `CFE_MISSION_TIME_EPOCH_MICROS` is not 0. A mission with another cFE
-epoch overrides `FpConfig.fpp` with its value.
+The time is downlinked as `TB_CFS_TIME` with the seconds cFE counted: nothing on board or in the GDS
+plugins converts it to Unix time. The F Prime GDS knows the time base from the dictionary but not its
+epoch, so by default it shows these times as raw seconds. The `fprime-cfs` Python package ships a GDS
+JavaScript configuration that shows them as calendar time in the browser tables; see
+[python/README.md](../../../python/README.md#cfs-time-base) for how a deployment enables it and for
+its limits.
 
 `cfsTimeConvert` copies seconds and microseconds and does not check the time base: the caller passes
 a `TB_CFS_TIME` time.
@@ -63,5 +62,4 @@ time connections instance cfsTime
 |---------------------|------------------------------------------------------------------------------------------------|------------|
 | FPRIME-CFS-TIME-001 | `CfsSystemTime` shall return `Fw::Time` objects built from `CFE_TIME_GetTime` seconds/subseconds | Unit test  |
 | FPRIME-CFS-TIME-003 | `CfsSystemTime` shall tag the `Fw::Time` objects it returns with time base `TB_CFS_TIME`         | Unit test  |
-| FPRIME-CFS-TIME-004 | The dictionary constant `TimeBaseEpoch.TB_CFS_TIME` shall equal the cFE mission epoch as Unix seconds | Compile-time check |
 | FPRIME-CFS-TIME-002 | `CfsSystemTime` shall convert `Fw::Time` objects to `FPrimeCfs::CfsTime` on `cfsTimeConvert`      | Unit test  |
