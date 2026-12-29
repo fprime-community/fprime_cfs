@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstring>
 #include <thread>
+#include <vector>
 
 namespace FPrimeCfs {
 
@@ -20,6 +21,28 @@ const FwPrmIdType ID_A = 0x1001;
 const FwPrmIdType ID_B = 0x1002;
 const FwPrmIdType ID_ABSENT = 0x7777;
 const U8 MARKER = 0xEE;
+const U32 CMD_SEQ = 17;
+const char* const TABLE_FILE = "/cf/prm_tbl.tbl";
+const char* const TEMPORARY_FILE = "/cf/prm_tbl.tbl.tmp";
+//! Bytes of the cFE file header and of the table header in a table file
+const size_t FILE_HEADER_SIZE = 64;
+const size_t TABLE_HEADER_SIZE = 52;
+
+//! Append a 32-bit value in big-endian order
+void appendBigEndian(std::vector<U8>& bytes, U32 value) {
+    bytes.push_back(static_cast<U8>(value >> 24));
+    bytes.push_back(static_cast<U8>(value >> 16));
+    bytes.push_back(static_cast<U8>(value >> 8));
+    bytes.push_back(static_cast<U8>(value));
+}
+
+//! Append a string in a zero-filled field
+void appendField(std::vector<U8>& bytes, const char* text, size_t size) {
+    const size_t length = std::strlen(text);
+    ASSERT_LT(length, size);
+    bytes.insert(bytes.end(), text, text + length);
+    bytes.insert(bytes.end(), size - length, 0);
+}
 
 }  // namespace
 
@@ -70,6 +93,49 @@ void TblPrmDbTester::expectValue(FwPrmIdType id, U8 fill, FwSizeType size) {
     for (FwSizeType i = 0; i < size; i++) {
         ASSERT_EQ(val.getBuffAddr()[i], fill) << "byte " << i;
     }
+}
+
+void TblPrmDbTester::saveFile(Fw::CmdResponse response) {
+    this->sendCmd_PRM_SAVE_FILE(0, CMD_SEQ);
+    ASSERT_EQ(this->component.doDispatch(), Fw::QueuedComponentBase::MSG_DISPATCH_OK);
+    ASSERT_CMD_RESPONSE_SIZE(1);
+    ASSERT_CMD_RESPONSE(0, TblPrmDb::OPCODE_PRM_SAVE_FILE, CMD_SEQ, response);
+}
+
+void TblPrmDbTester::expectSaveFailed(TblPrmDb_SaveStage stage, I32 status, const std::vector<U8>& previous) {
+    ASSERT_EVENTS_SIZE(1);
+    ASSERT_EVENTS_TableFileSaveFailed_SIZE(1);
+    ASSERT_EVENTS_TableFileSaveFailed(0, stage, status);
+    ASSERT_TLM_SIZE(0);
+    const CfeTblStub::Files& files = CfeTblStub::files();
+    ASSERT_EQ(files.contents.count(TABLE_FILE), 1U);
+    ASSERT_EQ(files.contents.at(TABLE_FILE), previous);
+    ASSERT_EQ(files.contents.count(TEMPORARY_FILE), 0U);
+    ASSERT_TRUE(files.openPath.empty());
+    ASSERT_EQ(files.closeCount, files.openCount);
+}
+
+std::vector<U8> TblPrmDbTester::expectedTableFile() {
+    std::vector<U8> file;
+    // cFE file header
+    appendBigEndian(file, 0x63464531);  // 'cFE1'
+    appendBigEndian(file, 8);           // CFE_FS_SubType_TBL_IMG
+    appendBigEndian(file, FILE_HEADER_SIZE);
+    appendBigEndian(file, CfeTblStub::SPACECRAFT_ID);
+    appendBigEndian(file, CfeTblStub::PROCESSOR_ID);
+    appendBigEndian(file, CfeTblStub::APP_ID);
+    appendBigEndian(file, CfeTblStub::TIME_SECONDS);
+    appendBigEndian(file, CfeTblStub::TIME_SUBSECONDS);
+    appendField(file, "Parameter table", 32);
+    // Table header: reserved, offset, size, name
+    appendBigEndian(file, 0);
+    appendBigEndian(file, 0);
+    appendBigEndian(file, sizeof(TblPrmDbTable));
+    appendField(file, "UT_APP.PrmTbl", TABLE_HEADER_SIZE - 12);
+    // The table, in the byte order of the processor
+    const U8* const table = reinterpret_cast<const U8*>(&CfeTblStub::state().active());
+    file.insert(file.end(), table, table + sizeof(TblPrmDbTable));
+    return file;
 }
 
 void TblPrmDbTester::tick() {
@@ -1062,6 +1128,155 @@ void TblPrmDbTester::testUpdateInfoStatuses() {
     ASSERT_EVENTS_SIZE(1);
     ASSERT_EVENTS_TableUpdated_SIZE(1);
     this->expectValue(ID_A, 0x99, 4);
+}
+
+void TblPrmDbTester::testSaveFileWritesTableFile() {
+    this->setupEmpty();
+    this->set(ID_A, 0x11, 4);
+    this->set(ID_B, 0x22, SLOT_VALUE_SIZE);
+    CfeTblStub::Files& files = CfeTblStub::files();
+    CfeTblStub::State& stub = CfeTblStub::state();
+    // Sets and ticks write no file
+    this->tick();
+    ASSERT_EQ(files.openCount, 0U);
+    ASSERT_TRUE(files.contents.empty());
+    this->clearHistory();
+    const TblPrmDbTable before = stub.active();
+    const U32 modifiedCount = stub.modifiedCount;
+
+    this->saveFile(Fw::CmdResponse::OK);
+    ASSERT_EVENTS_SIZE(1);
+    ASSERT_EVENTS_TableFileSaved_SIZE(1);
+    ASSERT_EVENTS_TableFileSaved(0, sizeof(TblPrmDbTable));
+    ASSERT_TLM_SIZE(0);
+    // Only the table file is left, and it is the cFE table file of the table
+    ASSERT_EQ(files.contents.size(), 1U);
+    ASSERT_EQ(files.contents.count(TABLE_FILE), 1U);
+    const std::vector<U8> expected = expectedTableFile();
+    ASSERT_EQ(expected.size(), FILE_HEADER_SIZE + TABLE_HEADER_SIZE + sizeof(TblPrmDbTable));
+    const std::vector<U8>& file = files.contents.at(TABLE_FILE);
+    ASSERT_EQ(file.size(), expected.size());
+    for (size_t i = 0; i < expected.size(); i++) {
+        ASSERT_EQ(file[i], expected[i]) << "byte " << i;
+    }
+    ASSERT_EQ(files.openCount, 1U);
+    ASSERT_EQ(files.closeCount, 1U);
+    ASSERT_EQ(files.removeCount, 0U);
+    // The save changes neither the table nor its Critical Data Store copy
+    ASSERT_EQ(std::memcmp(&stub.active(), &before, sizeof before), 0);
+    ASSERT_EQ(stub.modifiedCount, modifiedCount);
+    this->expectValue(ID_A, 0x11, 4);
+}
+
+void TblPrmDbTester::testSaveFileReplacesPrevious() {
+    this->setupEmpty();
+    this->set(ID_A, 0x11, 4);
+    CfeTblStub::Files& files = CfeTblStub::files();
+    this->saveFile(Fw::CmdResponse::OK);
+    const std::vector<U8> first = files.contents.at(TABLE_FILE);
+
+    // The table is written to the temporary file: a write that fails there
+    // leaves the first table file
+    this->set(ID_A, 0x44, 4);
+    this->clearHistory();
+    files.writeFailCall = files.writeCount + 3;
+    files.writeFailStatus = 100;
+    this->saveFile(Fw::CmdResponse::EXECUTION_ERROR);
+    this->expectSaveFailed(TblPrmDb_SaveStage::TABLE_DATA, 100, first);
+    ASSERT_EQ(files.removeCount, 1U);
+
+    // The next save replaces the table file with the changed table
+    this->clearHistory();
+    this->saveFile(Fw::CmdResponse::OK);
+    ASSERT_EVENTS_TableFileSaved_SIZE(1);
+    ASSERT_EQ(files.contents.size(), 1U);
+    ASSERT_NE(files.contents.at(TABLE_FILE), first);
+    ASSERT_EQ(files.contents.at(TABLE_FILE), expectedTableFile());
+}
+
+void TblPrmDbTester::testSaveFileFailures() {
+    // No table loaded: no file call is made
+    {
+        TblPrmDbTester tester;
+        CfeTblStub::state().loadAddressStatus = CFE_TBL_ERR_NO_ACCESS;
+        tester.component.setup();
+        tester.clearHistory();
+        tester.saveFile(Fw::CmdResponse::EXECUTION_ERROR);
+        ASSERT_EQ(tester.eventsSize, 1U);
+        ASSERT_EQ(tester.eventHistory_TableFileSaveFailed->size(), 1U);
+        ASSERT_EQ(tester.eventHistory_TableFileSaveFailed->at(0).stage, TblPrmDb_SaveStage::NO_TABLE);
+        ASSERT_EQ(tester.eventHistory_TableFileSaveFailed->at(0).status, 0);
+        ASSERT_EQ(CfeTblStub::files().openCount, 0U);
+        ASSERT_TRUE(CfeTblStub::files().contents.empty());
+    }
+
+    struct Failure {
+        TblPrmDb_SaveStage::T stage;             //!< Step expected in the event
+        I32 status;                              //!< Status expected in the event
+        void (*force)(CfeTblStub::Files&, I32);  //!< Makes the step return the status
+        bool opens;                              //!< The temporary file is opened
+    };
+    const I32 shortHeader = static_cast<I32>(TABLE_HEADER_SIZE) - 1;
+    const I32 shortTable = static_cast<I32>(sizeof(TblPrmDbTable)) - 1;
+    const Failure failures[] = {
+        {TblPrmDb_SaveStage::APP_NAME, CFE_ES_ERR_RESOURCEID_NOT_VALID,
+         [](CfeTblStub::Files& f, I32 status) { f.getAppIdStatus = status; }, false},
+        {TblPrmDb_SaveStage::APP_NAME, CFE_ES_ERR_RESOURCEID_NOT_VALID,
+         [](CfeTblStub::Files& f, I32 status) { f.getAppNameStatus = status; }, false},
+        {TblPrmDb_SaveStage::OPEN, OS_ERROR, [](CfeTblStub::Files& f, I32 status) { f.openStatus = status; }, false},
+        {TblPrmDb_SaveStage::FILE_HEADER, CFE_TBL_ERR_ACCESS,
+         [](CfeTblStub::Files& f, I32 status) { f.writeHeaderStatus = status; }, true},
+        // A short write of the cFE file header
+        {TblPrmDb_SaveStage::FILE_HEADER, 10,
+         [](CfeTblStub::Files& f, I32 status) {
+             f.writeFailCall = f.writeCount + 1;
+             f.writeFailStatus = status;
+         },
+         true},
+        {TblPrmDb_SaveStage::TABLE_HEADER, OS_ERROR,
+         [](CfeTblStub::Files& f, I32 status) {
+             f.writeFailCall = f.writeCount + 2;
+             f.writeFailStatus = status;
+         },
+         true},
+        {TblPrmDb_SaveStage::TABLE_HEADER, shortHeader,
+         [](CfeTblStub::Files& f, I32 status) {
+             f.writeFailCall = f.writeCount + 2;
+             f.writeFailStatus = status;
+         },
+         true},
+        {TblPrmDb_SaveStage::TABLE_DATA, OS_ERROR,
+         [](CfeTblStub::Files& f, I32 status) {
+             f.writeFailCall = f.writeCount + 3;
+             f.writeFailStatus = status;
+         },
+         true},
+        {TblPrmDb_SaveStage::TABLE_DATA, shortTable,
+         [](CfeTblStub::Files& f, I32 status) {
+             f.writeFailCall = f.writeCount + 3;
+             f.writeFailStatus = status;
+         },
+         true},
+        {TblPrmDb_SaveStage::CLOSE, OS_ERROR, [](CfeTblStub::Files& f, I32 status) { f.closeStatus = status; }, true},
+        {TblPrmDb_SaveStage::RENAME, OS_ERROR, [](CfeTblStub::Files& f, I32 status) { f.renameStatus = status; }, true},
+    };
+    for (const Failure& failure : failures) {
+        TblPrmDbTester tester;
+        tester.setupEmpty();
+        tester.set(ID_A, 0x11, 4);
+        tester.saveFile(Fw::CmdResponse::OK);
+        CfeTblStub::Files& files = CfeTblStub::files();
+        const std::vector<U8> previous = files.contents.at(TABLE_FILE);
+        tester.set(ID_A, 0x55, 4);
+        tester.clearHistory();
+
+        failure.force(files, failure.status);
+        tester.saveFile(Fw::CmdResponse::EXECUTION_ERROR);
+        tester.expectSaveFailed(failure.stage, failure.status, previous);
+        ASSERT_EQ(files.openCount, failure.opens ? 2U : 1U) << "stage " << failure.stage;
+        // The table is still served
+        tester.expectValue(ID_A, 0x55, 4);
+    }
 }
 
 }  // namespace FPrimeCfs

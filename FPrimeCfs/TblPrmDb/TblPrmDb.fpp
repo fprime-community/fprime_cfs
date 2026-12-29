@@ -1,9 +1,9 @@
 module FPrimeCfs {
     @ Parameter store backed by a cFE Table Services table. A replacement for
     @ Svc.PrmDb at its parameter and ping ports: connect getPrm, setPrm, pingIn
-    @ and pingOut as for Svc.PrmDb, and connect run to a rate group. Saving,
-    @ loading, staging and the back-up copy are done with cFE Table Services
-    @ ground commands, so the component has no commands.
+    @ and pingOut as for Svc.PrmDb, and connect run to a rate group. Loading,
+    @ staging and the back-up copy are done with cFE Table Services ground
+    @ commands. PRM_SAVE_FILE writes the table file loaded at a power-on start.
     active component TblPrmDb {
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 #Types
@@ -23,6 +23,18 @@ module FPrimeCfs {
             RELEASE_ADDRESS     @< CFE_TBL_ReleaseAddress on a schedule tick
             UPDATE              @< CFE_TBL_Update on a schedule tick
             TICK_GET_ADDRESS    @< CFE_TBL_GetAddress on a schedule tick
+        }
+
+        @ Step of PRM_SAVE_FILE that failed
+        enum SaveStage : U8 {
+            NO_TABLE        @< No table is loaded
+            APP_NAME        @< CFE_ES_GetAppID or CFE_ES_GetAppName, for the name of the table
+            OPEN            @< OS_OpenCreate of the temporary file
+            FILE_HEADER     @< CFE_FS_WriteHeader of the cFE file header
+            TABLE_HEADER    @< OS_write of the table header
+            TABLE_DATA      @< OS_write of the table
+            CLOSE           @< OS_close of the temporary file
+            RENAME          @< OS_rename of the temporary file to the table file
         }
 
         @ State of the parameter table
@@ -85,6 +97,25 @@ module FPrimeCfs {
         @ Time get port
         time get port timeCaller
 
+        @ Command receive port
+        command recv port cmdIn
+
+        @ Command registration port
+        command reg port cmdRegOut
+
+        @ Command response port
+        command resp port cmdResponseOut
+
+#-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+#Commands
+#-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+
+        @ Write the active table to the table file as a cFE table file that
+        @ Table Services loads at the next power-on start. Works around the
+        @ cFE table dump, whose file Table Services rejects as a load file.
+        async command PRM_SAVE_FILE \
+            opcode 0x00
+
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 #Events
 #-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
@@ -130,6 +161,21 @@ module FPrimeCfs {
         ) \
             severity warning high \
             format "Table Services call {} returned status 0x{x}"
+
+        @ PRM_SAVE_FILE wrote the table file
+        event TableFileSaved(
+            numBytes: U32 @< Size of the table written, in bytes
+        ) \
+            severity activity high \
+            format "Parameter table of {} bytes saved to the table file"
+
+        @ PRM_SAVE_FILE failed; the previous table file is unchanged
+        event TableFileSaveFailed(
+            stage: SaveStage @< Step that failed
+            status: I32 @< Status the step returned; 0 for NO_TABLE
+        ) \
+            severity warning high \
+            format "Parameter table file not saved: step {} returned status {}"
 
         @ Table Services registered the table without a critical copy
         event TableNotCritical() \
