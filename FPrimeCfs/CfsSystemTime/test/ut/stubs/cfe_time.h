@@ -7,6 +7,14 @@
 
 #include "cfe.h"
 
+/** cFE mission epoch (cfe_mission_cfg.h): the cFE default, 1980-001-00:00:00.000000 */
+#define CFE_MISSION_TIME_EPOCH_YEAR 1980
+#define CFE_MISSION_TIME_EPOCH_DAY 1
+#define CFE_MISSION_TIME_EPOCH_HOUR 0
+#define CFE_MISSION_TIME_EPOCH_MINUTE 0
+#define CFE_MISSION_TIME_EPOCH_SECOND 0
+#define CFE_MISSION_TIME_EPOCH_MICROS 0
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
