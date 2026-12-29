@@ -34,6 +34,7 @@ void CfsSystemTimeTester ::test_get_time() {
     Fw::Time time;
     this->invoke_to_timeGetPort(0, time);
     ASSERT_EQ(CfeStub::timeState().getTimeCount, 1u);
+    ASSERT_EQ(time.getTimeBase(), TimeBase::TB_CFS_TIME);
     ASSERT_EQ(time.getSeconds(), 1234567890u);
     ASSERT_EQ(time.getUSeconds(), 500000u);
 }

@@ -7,7 +7,9 @@ checksum), ready for CI_LAB to place on the software bus. Downlink: each telemet
 space packet forwarded by TO_LAB has its primary header and 10-byte cFS telemetry
 secondary header (time plus the CFE_MSG_TelemetryHeader_t spare bytes) removed, leaving
 the bare F Prime packet the GDS decoders expect. This is the ground-side inverse of
-FPrimeCfs.CfsCmdFramer / FPrimeCfs.CfsTlmFramer.
+FPrimeCfs.CfsCmdFramer / FPrimeCfs.CfsTlmFramer. Time tags in the cFS time base
+(TB_CFS_TIME, seconds since the cFE mission epoch) are converted for the GDS, see
+fprime_cfs.cfs_time.
 
 The fprime-gds SpacePacketFramerDeframer is not reused: the uplink must place the cFS
 command secondary header inside the cFE XOR checksum, and the downlink must drop the
@@ -22,6 +24,7 @@ from fprime_gds.plugin.definitions import gds_plugin_implementation
 
 from fprime_gds.common.models.serialize.type_exceptions import TypeException
 
+from .cfs_time import DEFAULT_EPOCH, CfsTimeConverter, epoch_seconds
 from .packets import (
     COMMAND_SECONDARY_HEADER_SIZE,
     MAX_PACKET_SIZE,
@@ -47,7 +50,7 @@ FUNCTION_CODE_CONSTANT = "ComCfg.FprimeCommandFunctionCode"
 class CfsFramerDeframer(FramerDeframer):
     """Frames F Prime commands as cFS command packets; deframes cFS telemetry packets"""
 
-    def __init__(self):
+    def __init__(self, cfs_time_epoch=DEFAULT_EPOCH):
         config = ConfigManager()
         # The APID enumeration and function code come from the deployment dictionary
         self.apid_obj = config.get_type("ComCfg.Apid")()
@@ -60,6 +63,7 @@ class CfsFramerDeframer(FramerDeframer):
             ) from exc
         self.uplink_sequence_counts = {}
         self.downlink_sequence_counts = {}
+        self.time_converter = CfsTimeConverter(cfs_time_epoch)
 
     def frame(self, data):
         """Wrap an F Prime packet in a cFS command packet on the APID of its descriptor
@@ -123,7 +127,7 @@ class CfsFramerDeframer(FramerDeframer):
             else:
                 self.check_sequence_count(stream_id & STREAM_ID_APID_MASK, sequence)
                 payload = packet[PRIMARY_HEADER_SIZE + TELEMETRY_SECONDARY_HEADER_SIZE :]
-                return payload, data, discarded
+                return self.time_converter.convert(payload), data, discarded
             discarded += packet
         return None, data if data else b"", discarded
 
@@ -167,6 +171,27 @@ class CfsFramerDeframer(FramerDeframer):
     def get_name(cls):
         """Name of this framing plugin"""
         return "cfs"
+
+    @classmethod
+    def get_arguments(cls):
+        """Command line arguments of this plugin, keyed by flag"""
+        return {
+            ("--cfs-time-epoch",): {
+                "dest": "cfs_time_epoch",
+                "type": str,
+                "default": DEFAULT_EPOCH,
+                "help": "cFE mission epoch (CFE_MISSION_TIME_EPOCH_*) as ISO 8601, UTC unless an "
+                "offset is given; TB_CFS_TIME time tags count seconds from it. Default: %(default)s",
+            },
+        }
+
+    @classmethod
+    def check_arguments(cls, cfs_time_epoch):
+        """Validate the plugin arguments, raising ValueError on bad values"""
+        try:
+            epoch_seconds(cfs_time_epoch)
+        except ValueError as exc:
+            raise ValueError(f"--cfs-time-epoch: {exc}") from exc
 
     @classmethod
     @gds_plugin_implementation

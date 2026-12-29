@@ -45,6 +45,8 @@ a cFS system through the standard lab applications:
   (`CI_LAB_PLATFORM_MAX_INGEST`, 768 bytes by default): CI_LAB truncates larger datagrams and
   drops them with `CI_LAB_INGEST_LEN_ERR_EID`; the plugin itself only rejects packets larger
   than a software bus message.
+  It also converts the cFS time base for the GDS, see [cFS time base](#cfs-time-base).
+  Option: `--cfs-time-epoch`.
 
 ```bash
 fprime-gds --communication-selection cfs-lab --framing-selection cfs \
@@ -54,6 +56,26 @@ fprime-gds --communication-selection cfs-lab --framing-selection cfs \
 TO_LAB forwards only the message ids in its subscription table; subscribe the F Prime
 downlink messages (telemetry `0x0801`, events `0x0802`, files `0x0803`, data products
 `0x0805`, packetized telemetry `0x0820`) there for the full F Prime downlink.
+
+### cFS time base
+
+`FPrimeCfs.CfsSystemTime` tags F Prime times with `TimeBase.TB_CFS_TIME`: cFE spacecraft time
+(`CFE_TIME_GetTime`), in seconds since the cFE mission epoch (`CFE_MISSION_TIME_EPOCH_*`,
+1980-01-01 00:00:00 by default). The F Prime GDS shows a calendar time only for
+`TB_WORKSTATION_TIME`, which it reads as seconds since 1970, and has no plugin hook for other
+time bases. The `cfs` framing plugin therefore rewrites the time tag of each downlinked event,
+telemetry channel and telemetry packet before the GDS decodes it: a `TB_CFS_TIME` tag becomes
+`TB_WORKSTATION_TIME` with the epoch added to its seconds, so the GDS (browser, logs,
+integration test API) shows the date the cFS console shows. Consequences:
+
+- The GDS never reports `TB_CFS_TIME`: converted times read `TB_WORKSTATION_TIME`.
+- A mission with another cFE epoch passes it as `--cfs-time-epoch <ISO 8601>` (UTC unless an
+  offset is given, whole seconds). The plugin does not read the cFE configuration.
+- No leap second or STCF correction is applied: the time is the one cFE reports, counted from
+  the epoch as the cFS console counts it.
+- Time tags in other time bases, other packet kinds (files, data products) and dictionaries
+  without `TB_CFS_TIME` pass unchanged. A time past the last Unix second a U32 holds (2106) is
+  left unconverted with one warning.
 
 ## Tools
 
