@@ -154,6 +154,24 @@ TBL_PRM_DB_TEST(Tick,
                 "emit no event",
                 "REQ-TblPrmDb-009",
                 "REQ-TblPrmDb-019")
+TBL_PRM_DB_TEST(SaveFile,
+                SaveFileWritesTableFile,
+                "PRM_SAVE_FILE writes the cFE file header, the table header "
+                "and the table, byte for byte, and only on command",
+                "REQ-TblPrmDb-028",
+                "REQ-TblPrmDb-029",
+                "REQ-TblPrmDb-031")
+TBL_PRM_DB_TEST(SaveFile,
+                SaveFileReplacesPrevious,
+                "A save writes a temporary file and renames it: a failed save "
+                "leaves the previous table file, the next replaces it",
+                "REQ-TblPrmDb-030")
+TBL_PRM_DB_TEST(SaveFile,
+                SaveFileFailures,
+                "Each failing step emits TableFileSaveFailed with that step "
+                "and status, fails the command and leaves the previous file",
+                "REQ-TblPrmDb-030",
+                "REQ-TblPrmDb-031")
 
 int main(int argc, char** argv) {
     ::testing::InitGoogleTest(&argc, argv);

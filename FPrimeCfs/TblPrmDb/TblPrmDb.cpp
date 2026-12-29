@@ -9,6 +9,7 @@
 #include <limits>
 
 #include "Fw/Types/Assert.hpp"
+#include "Fw/Types/ExternalString.hpp"
 #include "Fw/Types/StringUtils.hpp"
 
 namespace FPrimeCfs {
@@ -21,6 +22,29 @@ static_assert(sizeof(TblPrmDbTable) <= CFE_PLATFORM_TBL_MAX_DBL_TABLE_SIZE,
               "TBL_PRM_DB_SLOT_CAPACITY or "
               "TBL_PRM_DB_SLOT_VALUE_SIZE");
 static_assert(sizeof(CFE_Status_t) == sizeof(I32), "CFE_Status_t must be reportable as I32");
+
+namespace {
+
+//! Suffix of the temporary file PRM_SAVE_FILE writes beside the table file
+const char* const TEMPORARY_SUFFIX = ".tmp";
+
+//! Size of a temporary file path buffer
+constexpr FwSizeType TEMPORARY_PATH_SIZE = OS_MAX_PATH_LEN;
+
+//! Offsets of the table header fields in a table file, after the cFE file
+//! header
+constexpr FwSizeType HEADER_NUM_BYTES_OFFSET = 8;
+constexpr FwSizeType HEADER_TABLE_NAME_OFFSET = 12;
+
+static_assert(offsetof(CFE_TBL_File_Hdr_t, Reserved) == 0, "CFE_TBL_File_Hdr_t layout differs");
+static_assert(offsetof(CFE_TBL_File_Hdr_t, Offset) == 4, "CFE_TBL_File_Hdr_t layout differs");
+static_assert(offsetof(CFE_TBL_File_Hdr_t, NumBytes) == HEADER_NUM_BYTES_OFFSET, "CFE_TBL_File_Hdr_t layout differs");
+static_assert(offsetof(CFE_TBL_File_Hdr_t, TableName) == HEADER_TABLE_NAME_OFFSET, "CFE_TBL_File_Hdr_t layout differs");
+static_assert(sizeof(TblPrmDbTable) <= std::numeric_limits<U32>::max(), "The table size must fit the table header");
+static_assert(CFE_MISSION_TBL_MAX_FULL_NAME_LEN >= CFE_MISSION_MAX_API_LEN + CFE_MISSION_TBL_MAX_NAME_LENGTH,
+              "The table header name field must hold an application name, '.' and a table name");
+
+}  // namespace
 
 // ----------------------------------------------------------------------
 // Component construction and destruction
@@ -41,6 +65,10 @@ void TblPrmDb::setup() {
     FW_ASSERT(Fw::StringUtils::string_length(TBL_PRM_DB_TABLE_NAME, CFE_MISSION_TBL_MAX_NAME_LENGTH) <
               CFE_MISSION_TBL_MAX_NAME_LENGTH);
     FW_ASSERT(Fw::StringUtils::string_length(TBL_PRM_DB_TABLE_FILE, OS_MAX_PATH_LEN) < OS_MAX_PATH_LEN);
+    // The temporary file of PRM_SAVE_FILE has the table file path and a suffix
+    FW_ASSERT(Fw::StringUtils::string_length(TBL_PRM_DB_TABLE_FILE, OS_MAX_PATH_LEN) +
+                  Fw::StringUtils::string_length(TEMPORARY_SUFFIX, OS_MAX_PATH_LEN) <
+              TEMPORARY_PATH_SIZE);
 
     const CFE_Status_t registerStatus = CFE_TBL_Register(
         &this->m_handle, TBL_PRM_DB_TABLE_NAME, sizeof(TblPrmDbTable),
@@ -266,8 +294,120 @@ void TblPrmDb::setPrm_handler(FwIndexType portNum, FwPrmIdType id, Fw::ParamBuff
 }
 
 // ----------------------------------------------------------------------
+// Handler implementations for commands
+// ----------------------------------------------------------------------
+
+void TblPrmDb::PRM_SAVE_FILE_cmdHandler(FwOpcodeType opCode, U32 cmdSeq) {
+    TblPrmDb_SaveStage stage = TblPrmDb_SaveStage::NO_TABLE;
+    I32 status = 0;
+    const bool saved = this->saveTableFile(stage, status);
+    if (saved) {
+        this->log_ACTIVITY_HI_TableFileSaved(static_cast<U32>(sizeof(TblPrmDbTable)));
+    } else {
+        this->log_WARNING_HI_TableFileSaveFailed(stage, status);
+    }
+    this->cmdResponse_out(opCode, cmdSeq, saved ? Fw::CmdResponse::OK : Fw::CmdResponse::EXECUTION_ERROR);
+}
+
+// ----------------------------------------------------------------------
 // Helper functions
 // ----------------------------------------------------------------------
+
+bool TblPrmDb::saveTableFile(TblPrmDb_SaveStage& stage, I32& status) {
+    // m_table is written only by this task after setup, which also makes
+    // every change to the table: the table does not change during the save
+    if (this->m_table == nullptr) {
+        stage = TblPrmDb_SaveStage::NO_TABLE;
+        status = 0;
+        return false;
+    }
+
+    // Table Services names the table <application>.<table>
+    stage = TblPrmDb_SaveStage::APP_NAME;
+    CFE_ES_AppId_t appId;
+    status = static_cast<I32>(CFE_ES_GetAppID(&appId));
+    if (status != CFE_SUCCESS) {
+        return false;
+    }
+    char appName[CFE_MISSION_MAX_API_LEN] = {};
+    status = static_cast<I32>(CFE_ES_GetAppName(appName, appId, sizeof appName));
+    if (status != CFE_SUCCESS) {
+        return false;
+    }
+    char tableNameBuffer[CFE_MISSION_TBL_MAX_FULL_NAME_LEN] = {};
+    Fw::ExternalString tableName(tableNameBuffer, sizeof tableNameBuffer);
+    const Fw::FormatStatus nameStatus = tableName.format("%s.%s", appName, TBL_PRM_DB_TABLE_NAME);
+    // The field holds the longest application name and the longest table name
+    FW_ASSERT(nameStatus == Fw::FormatStatus::SUCCESS, static_cast<FwAssertArgType>(nameStatus));
+
+    char temporaryPathBuffer[TEMPORARY_PATH_SIZE] = {};
+    Fw::ExternalString temporaryPath(temporaryPathBuffer, sizeof temporaryPathBuffer);
+    const Fw::FormatStatus pathStatus = temporaryPath.format("%s%s", TBL_PRM_DB_TABLE_FILE, TEMPORARY_SUFFIX);
+    // setup checked the length
+    FW_ASSERT(pathStatus == Fw::FormatStatus::SUCCESS, static_cast<FwAssertArgType>(pathStatus));
+
+    stage = TblPrmDb_SaveStage::OPEN;
+    osal_id_t file{};
+    status = static_cast<I32>(
+        OS_OpenCreate(&file, temporaryPath.toChar(), OS_FILE_FLAG_CREATE | OS_FILE_FLAG_TRUNCATE, OS_WRITE_ONLY));
+    if (status != OS_SUCCESS) {
+        return false;
+    }
+
+    bool written = this->writeTableFile(file, tableName.toChar(), stage, status);
+    const int32 closeStatus = OS_close(file);
+    if (written && (closeStatus != OS_SUCCESS)) {
+        stage = TblPrmDb_SaveStage::CLOSE;
+        status = static_cast<I32>(closeStatus);
+        written = false;
+    }
+    if (written) {
+        // The table file is replaced only by a complete temporary file
+        stage = TblPrmDb_SaveStage::RENAME;
+        status = static_cast<I32>(OS_rename(temporaryPath.toChar(), TBL_PRM_DB_TABLE_FILE));
+        written = (status == OS_SUCCESS);
+    }
+    if (!written) {
+        // The failure already reported is the one that matters: a temporary
+        // file left behind is overwritten by the next save
+        (void)OS_remove(temporaryPath.toChar());
+    }
+    return written;
+}
+
+bool TblPrmDb::writeTableFile(osal_id_t file, const char* tableName, TblPrmDb_SaveStage& stage, I32& status) {
+    FW_ASSERT(tableName != nullptr);
+    FW_ASSERT(this->m_table != nullptr);
+
+    stage = TblPrmDb_SaveStage::FILE_HEADER;
+    CFE_FS_Header_t fileHeader;
+    CFE_FS_InitHeader(&fileHeader, "Parameter table", CFE_FS_SubType_TBL_IMG);
+    status = static_cast<I32>(CFE_FS_WriteHeader(file, &fileHeader));
+    if (status != static_cast<I32>(sizeof(CFE_FS_Header_t))) {
+        return false;
+    }
+
+    // The table header as the Table Services loader reads it: the reserved
+    // and offset fields zero, the size big-endian, the name, and zero fill
+    stage = TblPrmDb_SaveStage::TABLE_HEADER;
+    U8 tableHeader[sizeof(CFE_TBL_File_Hdr_t)] = {};
+    const U32 numBytes = static_cast<U32>(sizeof(TblPrmDbTable));
+    tableHeader[HEADER_NUM_BYTES_OFFSET] = static_cast<U8>(numBytes >> 24);
+    tableHeader[HEADER_NUM_BYTES_OFFSET + 1] = static_cast<U8>(numBytes >> 16);
+    tableHeader[HEADER_NUM_BYTES_OFFSET + 2] = static_cast<U8>(numBytes >> 8);
+    tableHeader[HEADER_NUM_BYTES_OFFSET + 3] = static_cast<U8>(numBytes);
+    // The last byte of the name field stays zero
+    (void)Fw::StringUtils::string_copy(reinterpret_cast<char*>(&tableHeader[HEADER_TABLE_NAME_OFFSET]), tableName,
+                                       static_cast<FwSizeType>(CFE_MISSION_TBL_MAX_FULL_NAME_LEN));
+    status = static_cast<I32>(OS_write(file, tableHeader, sizeof tableHeader));
+    if (status != static_cast<I32>(sizeof tableHeader)) {
+        return false;
+    }
+
+    stage = TblPrmDb_SaveStage::TABLE_DATA;
+    status = static_cast<I32>(OS_write(file, this->m_table, sizeof(TblPrmDbTable)));
+    return status == static_cast<I32>(sizeof(TblPrmDbTable));
+}
 
 bool TblPrmDb::findViolation(const TblPrmDbTable& table, TblPrmDb_TableRule& rule) {
     if ((table.slotCapacity != SLOT_CAPACITY) || (table.slotValueSize != SLOT_VALUE_SIZE) ||

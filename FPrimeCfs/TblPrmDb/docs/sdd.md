@@ -4,11 +4,21 @@
 
 `TblPrmDb` is a parameter store for F Prime applications running as cFS apps. It serves the
 same parameter get and set ports as `Svc::PrmDb`, so components connect to it unchanged, but
-it keeps the parameters in a cFE Table Services table instead of a file. Saving, loading,
-staging and the back-up copy are left to cFE Table Services, and the Critical Data Store
-holds the back-up copy. The component has no commands of its own: it removes `PRM_SAVE_FILE`
-(use TBL dump), `PRM_LOAD_FILE` (use TBL load, validate and activate; there is no merge) and
-`PRM_COMMIT_STAGED` (use TBL activate), and keeps none.
+it keeps the parameters in a cFE Table Services table instead of a file. Loading, staging
+and the back-up copy are left to cFE Table Services, and the Critical Data Store holds the
+back-up copy. Of the `Svc::PrmDb` commands the component keeps `PRM_SAVE_FILE`, with the same
+opcode, and removes `PRM_LOAD_FILE` (use TBL load, validate and activate; there is no merge)
+and `PRM_COMMIT_STAGED` (use TBL activate).
+
+> **`PRM_SAVE_FILE` exists to work around a cFE defect.** The stock cFS way to make the
+> table survive a power-on reset is a TBL dump to `TABLE_FILE`. cFE cannot load its own dump:
+> `CFE_TBL_WriteSnapshotToFile` clears only `sizeof(CFE_TBL_File_Hdr_t)` bytes of the combined
+> file header, which leaves the reserved and offset fields of the table header uninitialized,
+> and the loader rejects the file. Seen in cFE v7.0.1 and still present in nasa/cFE `main` at
+> tag `v7.0.2-rc2-oss` (`7a319cd2`, 7 December 2026); no upstream issue was found.
+> `PRM_SAVE_FILE` writes the same table file with every header field set. When cFE fixes the
+> dump, a TBL dump to `TABLE_FILE` is the equivalent stock-cFS procedure and this command
+> becomes a convenience.
 
 ## 2. Requirements
 
@@ -25,7 +35,7 @@ holds the back-up copy. The component has no commands of its own: it removes `PR
 | REQ-TblPrmDb-009 | The component shall perform pending Table Services validations and activations on each schedule tick. | Unit Test |
 | REQ-TblPrmDb-010 | The component shall serve values from a ground-activated table after its activation. | Integration Test |
 | REQ-TblPrmDb-011 | The component shall emit `TableUpdated` for each ground-commanded table activation. | Unit Test |
-| REQ-TblPrmDb-012 | The component shall serve, after a power-on reset, values dumped to `TABLE_FILE`. | Integration Test |
+| REQ-TblPrmDb-012 | The component shall serve, after a power-on reset, the values of a cFE table file of the table stored at `TABLE_FILE`. | Integration Test |
 | REQ-TblPrmDb-013 | The component shall serve values set before a cFE processor reset after that reset. | Integration Test |
 | REQ-TblPrmDb-014 | The component shall discard a set adding an ID to a full table, emitting `TableFull`. | Unit Test |
 | REQ-TblPrmDb-015 | The component shall discard a set whose value exceeds `SLOT_VALUE_SIZE`, emitting `ValueTooLarge`. | Unit Test |
@@ -35,12 +45,19 @@ holds the back-up copy. The component has no commands of its own: it removes `PR
 | REQ-TblPrmDb-019 | The component shall emit one status-carrying `TableServiceError` per run of identical consecutive tick-call errors. | Unit Test |
 | REQ-TblPrmDb-020 | The component shall emit `TableNotCritical` when Table Services registers the table without a critical copy. | Unit Test |
 | REQ-TblPrmDb-021 | The component shall return whole prior or new values for gets concurrent with table changes. | Unit Test |
-| REQ-TblPrmDb-022 | The component shall count each Table 2 event that can occur more than once per start in that event's own telemetry channel. | Unit Test |
+| REQ-TblPrmDb-022 | The component shall count each Table 2 event that Table 2 lists with a counter in that event's own telemetry channel. | Unit Test |
 | REQ-TblPrmDb-023 | The component shall return each health ping with the key it received. | Unit Test |
 | REQ-TblPrmDb-024 | The component build shall fail when the configured table exceeds the cFE double-buffered table size limit. | Inspection |
 | REQ-TblPrmDb-025 | The component shall load an empty table when `TABLE_FILE` cannot be loaded. | Unit Test |
 | REQ-TblPrmDb-026 | The component shall report the table state (not registered, not loaded, or the source of the served table) in telemetry on each change. | Unit Test |
 | REQ-TblPrmDb-027 | The component shall emit `TableLoaded` carrying the source of the table loaded during initialization. | Unit Test |
+| REQ-TblPrmDb-028 | The component shall, on `PRM_SAVE_FILE`, write the active table to `TABLE_FILE` as the cFE table file of Table 4. | Unit Test |
+| REQ-TblPrmDb-029 | The component shall write `TABLE_FILE` only on `PRM_SAVE_FILE`. | Unit Test |
+| REQ-TblPrmDb-030 | The component shall leave the previous `TABLE_FILE` unchanged when a `PRM_SAVE_FILE` fails. | Unit Test |
+| REQ-TblPrmDb-031 | The component shall answer `PRM_SAVE_FILE` with `TableFileSaved` and an `OK` response, or with `TableFileSaveFailed` carrying the failed step and its status and an `EXECUTION_ERROR` response. | Unit Test |
+| REQ-TblPrmDb-032 | The component shall serve, after a power-on reset, the values written by `PRM_SAVE_FILE`, with no ground change to the file. | Integration Test |
+
+REQ-TblPrmDb-028 to REQ-TblPrmDb-032 exist because cFE Table Services cannot load its own table dump (section 1, section 7): they give the stock `PRM_SET`, `PRM_SAVE`, `PRM_SAVE_FILE` flow of `Svc::PrmDb` a file that survives a power-on reset.
 
 Table 1: table image validation rules
 
@@ -63,28 +80,34 @@ Table 2: events
 | `TableNotCritical` | `WARNING_HI` | none: once per start |
 | `RecoveredTableInvalid` | `WARNING_HI` | none: once per start |
 | `TableLoaded` | `ACTIVITY_HI` | none: once per start; source is in `TableState` |
+| `TableFileSaved` | `ACTIVITY_HI` | none: one per `PRM_SAVE_FILE`, whose response carries the result |
+| `TableFileSaveFailed` | `WARNING_HI` | none: one per `PRM_SAVE_FILE`, whose response carries the result |
 
 Table 3: constants
 
 | Constant | Meaning |
 |---|---|
-| `TABLE_FILE` | Path of the table file loaded at initialization. A TBL dump must be written to this path to be loaded at the next power-on start. |
+| `TABLE_FILE` | Path of the table file loaded at initialization. `PRM_SAVE_FILE` writes this path; a TBL dump written to it is loaded only after the header correction of section 7. |
 | `SLOT_CAPACITY` | Number of parameter slots in the table, set by the project. |
 | `SLOT_VALUE_SIZE` | Largest serialized parameter value, in bytes, a slot holds, set by the project. |
 
-No hardware I/O requirement applies: the component reaches storage only through cFE Table Services. No runtime performance requirement is levied: the time of each Table Services call is set by the cFE platform and the configured table size, and is documented in section 7.
+No hardware I/O requirement applies: the component reaches storage only through cFE Table Services and, for `PRM_SAVE_FILE`, the OSAL file API. No runtime performance requirement is levied: the time of each Table Services call is set by the cFE platform and the configured table size, and is documented in section 7.
 
 ### External References
 
 | Document | Identifier / Revision | Type | Governs |
 |---|---|---|---|
 | cFE Table Services API | `cfe_tbl.h`, cFE v7.0.1 (`c5fb2b4d`) | ICD | register, load, get-address, release-address, modified, get-status, validate and update calls and status codes |
+| cFE File Services API | `cfe_fs.h`, cFE v7.0.1 (`c5fb2b4d`) | ICD | `CFE_FS_InitHeader`, `CFE_FS_WriteHeader` and the cFE file header written by `PRM_SAVE_FILE` |
+| cFE table file header | `CFE_TBL_File_Hdr_t` and `cfe_tbl_passthru_codec.c`, cFE v7.0.1 (`c5fb2b4d`) | ICD | table header written by `PRM_SAVE_FILE` and read by the Table Services loader |
+| cFE Executive Services API | `cfe_es.h`, cFE v7.0.1 (`c5fb2b4d`) | ICD | `CFE_ES_GetAppID`, `CFE_ES_GetAppName` |
+| OSAL file API | `osapi-file.h`, OSAL of cFS v7.0.1 | ICD | `OS_OpenCreate`, `OS_write`, `OS_close`, `OS_rename`, `OS_remove` |
 | F Prime parameter ports | `Fw/Prm/Prm.fpp`, F Prime `b9d46b64cf` | ICD | `Fw.PrmGet`, `Fw.PrmSet` |
 | `Svc::PrmDb` | `Svc/PrmDb/PrmDb.fpp`, F Prime `b9d46b64cf` | Other | port interface replaced |
 
 ## 3. Design
 
-The component is an active guarded store: `getPrm` runs in the caller's task under the component lock, and sets, pings and the housekeeping tick are queued to the component's task, which makes every Table Services call after `setup`.
+The component is an active guarded store: `getPrm` runs in the caller's task under the component lock, and sets, pings, the housekeeping tick and `PRM_SAVE_FILE` are queued to the component's task, which makes every Table Services call after `setup` and every file call.
 
 ### 3.1. Component Diagram
 
@@ -98,7 +121,7 @@ flowchart LR
     db <-->|"CFE_TBL_* calls"| tbl[cFE Table Services]
 ```
 
-Special ports: `logOut` (event), `logTextOut` (text event), `tlmOut` (telemetry), `timeCaller` (time get).
+Special ports: `logOut` (event), `logTextOut` (text event), `tlmOut` (telemetry), `timeCaller` (time get), `cmdIn`, `cmdRegOut` and `cmdResponseOut` (command).
 
 ### 3.2. Ports
 
@@ -110,7 +133,7 @@ Special ports: `logOut` (event), `logTextOut` (text event), `tlmOut` (telemetry)
 | `pingIn` | async input, drop | `Svc.Ping` | Receive a health ping. |
 | `pingOut` | output | `Svc.Ping` | Return the health ping. |
 
-The component kind and the names, types and kinds of `getPrm`, `setPrm`, `pingIn` and `pingOut` are those of `Svc::PrmDb`; `run` is the one added connection.
+The component kind and the names, types and kinds of `getPrm`, `setPrm`, `pingIn` and `pingOut` are those of `Svc::PrmDb`, as are the command ports; `run` is the one added connection.
 
 `getPrm` runs in the caller's task under the component lock. `setPrm`, `run` and `pingIn` run in the component's task, which takes the same lock, the guarded-port lock of the generated base class (`lock()` / `unLock()`), while it writes a slot and for the whole of an activation: release, update and obtain of the table address. After `setup`, every Table Services call is made from the component's task, which must be the main task or a cFE ES child task of the cFS application that called `setup` (the deployment selects `Os_Task_Cfs`); from any other task Table Services refuses the call and the component emits `TableServiceError`. The validation function is called by Table Services inside `CFE_TBL_Load` and `CFE_TBL_Validate`; it reads only the image it is passed, takes no lock and reads no component state.
 
@@ -147,7 +170,7 @@ constant TBL_PRM_DB_SLOT_CAPACITY = 25
 constant TBL_PRM_DB_SLOT_VALUE_SIZE = FW_PARAM_BUFFER_MAX_SIZE
 ```
 
-`static_assert`s fail the build when `sizeof(TblPrmDbTable)` exceeds `CFE_PLATFORM_TBL_MAX_DBL_TABLE_SIZE` (from `cfe_platform_cfg.h`, on the application include path), `SLOT_CAPACITY` is 0, `SLOT_VALUE_SIZE` is 0 or exceeds `FW_PARAM_BUFFER_MAX_SIZE`, or `FwPrmIdType` is not 4 bytes. `setup` asserts at start-up when the table name exceeds `CFE_MISSION_TBL_MAX_NAME_LENGTH - 1` characters or the file path exceeds `OS_MAX_PATH_LEN - 1` characters; FPP string constants are not constant expressions.
+`static_assert`s fail the build when `sizeof(TblPrmDbTable)` exceeds `CFE_PLATFORM_TBL_MAX_DBL_TABLE_SIZE` (from `cfe_platform_cfg.h`, on the application include path), `SLOT_CAPACITY` is 0, `SLOT_VALUE_SIZE` is 0 or exceeds `FW_PARAM_BUFFER_MAX_SIZE`, or `FwPrmIdType` is not 4 bytes. `setup` asserts at start-up when the table name exceeds `CFE_MISSION_TBL_MAX_NAME_LENGTH - 1` characters the file path exceeds `OS_MAX_PATH_LEN - 1` characters, or the file path followed by `.tmp` (the temporary file of `PRM_SAVE_FILE`) does; FPP string constants are not constant expressions.
 
 | Quantity at the defaults | Bytes |
 |---|---|
@@ -173,7 +196,7 @@ Replacing `Svc::PrmDb` in a deployment:
 
 1. Keep the instance active, with its queue size, stack size and priority, and connect `run` to a rate group without a hard deadline.
 2. Replace `configure()` and `readParamFile()` with `setup()`.
-3. Replace `PRM_SAVE_FILE`, `PRM_LOAD_FILE` and `PRM_COMMIT_STAGED` in sequences and procedures with the Table Services commands of section 1.
+3. Keep `PRM_SAVE_FILE`, connected as any command; replace `PRM_LOAD_FILE` and `PRM_COMMIT_STAGED` in sequences and procedures with the Table Services commands of section 1.
 4. Select `Os_Task_Cfs`, so that the component's task is a cFE ES child task of the application.
 
 ### 3.5. Port Handlers
@@ -200,9 +223,40 @@ With nothing pending a tick does not release the address, so a get during a tick
 
 Any call is admitted. It sends the received key on `pingOut`.
 
+#### 3.5.5. PRM_SAVE_FILE
+
+The command exists because cFE Table Services cannot load its own table dump (section 1, section 7). It is admitted when a table is loaded. It runs in the component's task, the only task that changes the table after `setup` (sets and activations), so the table it writes holds no half-written slot and it takes no lock: gets are served during the save. It is written only on this command: no set, tick or `PRM_SAVE` writes a file.
+
+The steps, each of which is a `SaveStage` reported by `TableFileSaveFailed` with the status it returned:
+
+| Step | Call | Fails when |
+|---|---|---|
+| `NO_TABLE` | none | No table is loaded; status 0. |
+| `APP_NAME` | `CFE_ES_GetAppID`, `CFE_ES_GetAppName` | Either returns other than `CFE_SUCCESS`. The table is named `<application>.TABLE_NAME`, as Table Services registered it. |
+| `OPEN` | `OS_OpenCreate` of `TABLE_FILE` followed by `.tmp`, created or truncated, write-only | It returns other than `OS_SUCCESS`. |
+| `FILE_HEADER` | `CFE_FS_InitHeader` (description `Parameter table`, subtype `CFE_FS_SubType_TBL_IMG`), `CFE_FS_WriteHeader` | It returns other than the size of the cFE file header. |
+| `TABLE_HEADER` | `OS_write` of the table header of Table 4 | It returns other than the size of the table header. |
+| `TABLE_DATA` | `OS_write` of the active table | It returns other than the table size. |
+| `CLOSE` | `OS_close` | It returns other than `OS_SUCCESS`. |
+| `RENAME` | `OS_rename` of the temporary file to `TABLE_FILE` | It returns other than `OS_SUCCESS`. |
+
+The table is written to the temporary file, on the same volume as `TABLE_FILE`, and the rename replaces `TABLE_FILE` only after the temporary file is complete and closed: a failed step leaves the previous `TABLE_FILE` as it was. After a failed step from `OPEN` on, the file is closed when open and the temporary file removed; the statuses of that clean-up are not reported, the failed step is. On success the command emits `TableFileSaved` with the table size and responds `OK`; on a failed step it emits `TableFileSaveFailed` and responds `EXECUTION_ERROR`. The save changes neither the table nor its Critical Data Store copy and makes no Table Services call.
+
 ## 4. Table Format
 
 The table is one `TblPrmDbTable`, in the byte order of the flight processor. `static_assert`s on `sizeof` and `offsetof` fix the layout below. A table file is this table preceded by the cFE file header and table header, and names the table `<application>.` followed by `TABLE_NAME`.
+
+Table 4: the table file `PRM_SAVE_FILE` writes. The numeric header fields are big-endian whatever the processor, as `CFE_FS_WriteHeader` writes them and as the cFE 7.0.1 Table Services loader (`CFE_TBL_DecodeHeadersFromFile` of the pass-through codec) reads them; the table header is written byte by byte and its field offsets are fixed by `static_assert`s on `CFE_TBL_File_Hdr_t`.
+
+| Offset | Bytes | Field | Value |
+|---|---|---|---|
+| 0 | 64 | cFE file header (`CFE_FS_Header_t`) | Written by `CFE_FS_WriteHeader`: content type `cFE1`, subtype `CFE_FS_SubType_TBL_IMG` (8), length 64, spacecraft, processor and application IDs, time, description `Parameter table`. |
+| 64 | 4 | `Reserved` | 0 |
+| 68 | 4 | `Offset` | 0: the load starts at the first byte of the table. |
+| 72 | 4 | `NumBytes` | `sizeof(TblPrmDbTable)`, big-endian. |
+| 76 | `CFE_MISSION_TBL_MAX_FULL_NAME_LEN` | `TableName` | `<application>.TABLE_NAME`, zero-filled to the end of the field and of the header. |
+| 76 + name field | `sizeof(TblPrmDbTable)` | Table | The active table, in the byte order of the flight processor. |
+
 
 | Field | Type | Value |
 |---|---|---|
@@ -225,7 +279,13 @@ Unused slots, value bytes beyond `size` and padding are zero when written by the
 
 ### 5.1. Commands
 
-The component has no commands; the table is dumped, loaded, validated and activated with the cFE Table Services commands.
+| Command | Opcode | Arguments | Action |
+|---|---|---|---|
+| `PRM_SAVE_FILE` | 0x00, as in `Svc::PrmDb` | none | Writes the active table to `TABLE_FILE` as a cFE table file (section 3.5.5), which `setup` loads at the next power-on start. |
+
+`PRM_SAVE_FILE` is a workaround for the cFE table dump, whose file Table Services rejects as a load file (section 1, section 7). The table is loaded, validated, activated and dumped with the cFE Table Services commands, which this command does not change.
+
+The flow for a parameter that must survive a power-on reset is that of `Svc::PrmDb`: `<PARAM>_PRM_SET`, `<PARAM>_PRM_SAVE`, then `PRM_SAVE_FILE`. The set of a `PRM_SAVE` is queued before the `PRM_SAVE_FILE` that follows it, so the file holds it.
 
 ### 5.2. Parameters
 
@@ -254,6 +314,8 @@ The component has no parameters.
 | `TableLoaded` | activity high | `source` | `setup` loaded the table; `source` is `RECOVERED`, `FROM_FILE` or `EMPTY`. |
 | `TableNotCritical` | warning high | none | The table registered without a Critical Data Store copy. |
 | `RecoveredTableInvalid` | warning high | `rule` | Recovered contents violate the Table 1 rule `rule`. |
+| `TableFileSaved` | activity high | `numBytes` | `PRM_SAVE_FILE` replaced `TABLE_FILE`; `numBytes` is the table size. |
+| `TableFileSaveFailed` | warning high | `stage`, `status` | The `PRM_SAVE_FILE` step `stage` (section 3.5.5) returned `status`; the previous `TABLE_FILE` is unchanged. |
 
 ## 6. Example Uses
 
@@ -287,9 +349,14 @@ sequenceDiagram
 | An activation replaces the whole active table. | A `setPrm` made between the ground LOAD and ACTIVATE is lost at the activation. |
 | Table Services copies a TBL dump of this table in its own task when the DUMP command arrives, without the component lock; only a dump-only table, which takes no loads, waits for the owner's tick. | A dump taken while a set is being stored can hold a half-written slot, which no Table 1 rule detects. Dump while no parameter save is in progress. |
 | cFE 7.0.1 Table Services records no content size for a critical table it recovers from the Critical Data Store (`CFE_TBL_RestoreTableDataFromCDS`), and a TBL dump writes that many bytes: the dump of a recovered table fails with a write status of -40 and leaves a header-only file. | After a processor reset, `setup` loads the valid recovered contents once more with `CFE_TBL_Load` from the address it holds, which records the size. The table is registered double-buffered so that this load copies the held buffer into the table's other buffer; Table Services holds two buffers of the table size. When that load fails, `TableServiceError` reports call `RELOAD_RECOVERED`, the recovered contents are served, and they cannot be dumped until a table is activated from the ground. After every processor reset the Table Services registry therefore shows the table as last loaded from `Addr 0x...` at the reset time, with a file time of zero and the modified flag clear, and Table Services emits `Successfully loaded 'APP.PrmTbl' from 'Addr 0x...'`. |
-| cFE 7.0.1 Table Services leaves the reserved and offset fields of the table header uninitialized in a dump file (`CFE_TBL_WriteSnapshotToFile` clears only part of the combined header). | A dump file is rejected when loaded (`CFE_TBL_ERR_PARTIAL_LOAD` or `CFE_TBL_ERR_FILE_TOO_LARGE`), and the component then starts with the empty table. Before a dump is stored as `TABLE_FILE`, the ground sets those two 4-byte fields, which follow the 64-byte cFE file header, to zero. |
+| cFE 7.0.1 Table Services leaves the reserved and offset fields of the table header uninitialized in a dump file (`CFE_TBL_WriteSnapshotToFile` clears only part of the combined header). | A dump file is rejected when loaded (`CFE_TBL_ERR_PARTIAL_LOAD` or `CFE_TBL_ERR_FILE_TOO_LARGE`), and the component then starts with the empty table. **`PRM_SAVE_FILE` is the workaround**: it writes `TABLE_FILE` with both fields zero. The defect is still present in nasa/cFE `main` at tag `v7.0.2-rc2-oss` (`7a319cd2`, 7 December 2026) and no upstream issue was found. A dump is still usable: before it is stored as `TABLE_FILE`, the ground sets those two 4-byte fields, which follow the 64-byte cFE file header, to zero. When cFE initializes the whole header, a TBL dump to `TABLE_FILE` is the equivalent stock-cFS procedure and `PRM_SAVE_FILE` becomes a convenience. |
 | A loaded image that fails validation stays in the Table Services working buffer. | A later TBL LOAD is refused with `Load already in progress` until ground sends TBL ABORT LOAD for the table, or a processor reset clears it. |
-| `setPrm` reaches the Critical Data Store, not `TABLE_FILE`. | Set values survive a processor reset; they survive a power-on reset only after the table is dumped to the path `TABLE_FILE` and the dump header is corrected as the next row describes. |
+| `setPrm` reaches the Critical Data Store, not `TABLE_FILE`. | Set values survive a processor reset; they survive a power-on reset only after `PRM_SAVE_FILE`, or after the table is dumped to the path `TABLE_FILE` and the dump header is corrected as the row above describes. cFE turns a processor reset into a power-on reset when its processor reset count reaches the platform maximum, which clears the Critical Data Store. |
+| `PRM_SAVE_FILE` writes the file in the component's task. | Queued sets, ticks and pings wait behind the file write, whose time is set by the file system and the table size; gets are served. |
+| `PRM_SAVE_FILE` writes the active table, whatever its source. | After a ground activation it writes the activated table; values set and not yet stored (still queued) are not in it. |
+| `PRM_SAVE_FILE` replaces `TABLE_FILE` with `OS_rename`. | The replacement is as atomic as the rename of the file system under `TABLE_FILE`. A reset between the write and the rename leaves the previous `TABLE_FILE` and a `.tmp` file beside it, which the next save overwrites. |
+| The table header is written for the Table Services pass-through codec of cFE 7.0.1, the one a build without EDS uses. | A cFE build that packs table file headers with EDS was not tested with `PRM_SAVE_FILE`. |
+| `TABLE_FILE` holds the table of one build. | A file written by a build with another slot capacity, slot value size or parameter ID size is refused at the next start (short file, or rule V0), and the component starts with the empty table. |
 | Each stored set recomputes the table CRC and rewrites the whole Critical Data Store copy in the component's task. | The time to serve a set grows with the table size; queued sets, ticks and pings wait behind it, and `setPrm` callers do not. |
 | A tick runs a pending validation or activation in the component's task. | Validation time grows with the square of `SLOT_CAPACITY` and an activation switches to the loaded buffer and rewrites the whole Critical Data Store copy; queued sets and pings wait behind it. Size the rate group and the queue for the configured capacity. |
 | `getPrm` waits for the component lock. | A caller waits at most for one slot write or one activation (release, buffer switch, Critical Data Store rewrite, obtain), not for the CRC and Critical Data Store rewrite of a set, or a validation. |
@@ -299,14 +366,14 @@ sequenceDiagram
 
 | Out of scope | Owner |
 |---|---|
-| Saving, loading, staging and the back-up copy of the table | cFE Table Services and its ground commands |
+| Loading, staging, dumping and the back-up copy of the table | cFE Table Services and its ground commands |
 | Re-reading parameters into components after an activation | The deployment, by restarting the application |
 | Byte-order conversion of table files | The ground table tooling |
-| Building and installing an initial `TABLE_FILE` | The deployment; without one the component starts with an empty table |
+| Building and installing an initial `TABLE_FILE` | The deployment; without one the component starts with an empty table, and the first `PRM_SAVE_FILE` creates it |
 
 ## 8. Tests
 
-Unit tests link the component against stub implementations of the `CFE_TBL_*` calls it uses, as `FPrimeCfs/Os/Cfs/test/ut/stubs` does for Executive Services; the stubs return scripted statuses and hold the table buffer, and a stub `cfe.h` in the same directory supplies the cFE types, status codes and configuration limits the component uses. The unit-test build sets `SLOT_VALUE_SIZE` below `FW_PARAM_BUFFER_MAX_SIZE` and `SLOT_CAPACITY` to 4 so that `ValueTooLarge` and `TableFull` can be reached. System tests (L-numbered) are defined in the plan `test/system/TblPrmDb/plan.json` of the reference deployment; REQ-TblPrmDb-024 is verified by inspection of the `static_assert`s.
+Unit tests link the component against stub implementations of the `CFE_TBL_*` calls it uses, as `FPrimeCfs/Os/Cfs/test/ut/stubs` does for Executive Services; the stubs return scripted statuses and hold the table buffer, and a stub `cfe.h` in the same directory supplies the cFE types, status codes and configuration limits the component uses. For `PRM_SAVE_FILE` the stubs also implement the Executive Services, File Services and OSAL file calls of section 3.5.5 on files held in memory, with a forced status for each call. The unit-test build sets `SLOT_VALUE_SIZE` below `FW_PARAM_BUFFER_MAX_SIZE` and `SLOT_CAPACITY` to 4 so that `ValueTooLarge` and `TableFull` can be reached. System tests (L-numbered) are defined in the plan `test/system/TblPrmDb/plan.json` of the reference deployment; REQ-TblPrmDb-024 is verified by inspection of the `static_assert`s.
 
 | Test | Description | Requirements |
 |---|---|---|
@@ -320,6 +387,8 @@ Unit tests link the component against stub implementations of the `CFE_TBL_*` ca
 | L6-1 | Shows the component starts with an empty table when the table file is absent. | REQ-TblPrmDb-025 |
 | L6-2 | Shows a truncated table file is not served and the empty table is loaded. | REQ-TblPrmDb-025 |
 | L7-1 | Leaves an activated, dumped table that is served after a power-on reset. | REQ-TblPrmDb-010, REQ-TblPrmDb-011, REQ-TblPrmDb-012 |
+| L8-1 | Shows a value saved with `PRM_SAVE_FILE` is served from the file after a power-on reset, with no ground change to the file. | REQ-TblPrmDb-012, REQ-TblPrmDb-032 |
+| L8-2 | Shows a recovered table (after a processor reset) saved with `PRM_SAVE_FILE` is served from the file after a power-on reset. | REQ-TblPrmDb-032 |
 
 ### Unit-test list
 
@@ -357,5 +426,8 @@ Unit tests link the component against stub implementations of the `CFE_TBL_*` ca
 | SetupBothLoadsFail | With both loads failing, state is `NOT_LOADED` with no `TableLoaded`; an activation then serves. | REQ-TblPrmDb-016, REQ-TblPrmDb-017, REQ-TblPrmDb-026, REQ-TblPrmDb-027 |
 | GetCorruptCounts | A used count or slot size above the limits, read from the table, is treated as absent data. | REQ-TblPrmDb-002, REQ-TblPrmDb-003 |
 | UpdateInfoStatuses | Information statuses of the update leave the table served and emit no event. | REQ-TblPrmDb-009, REQ-TblPrmDb-019 |
+| SaveFileWritesTableFile | `PRM_SAVE_FILE` writes the file of Table 4, compared byte for byte, emits `TableFileSaved` and responds `OK`; sets and ticks write no file; the table and its Critical Data Store copy are unchanged. | REQ-TblPrmDb-028, REQ-TblPrmDb-029, REQ-TblPrmDb-031 |
+| SaveFileReplacesPrevious | The table is written to the temporary file and renamed: a save failing in the table write leaves the previous file and no temporary file, and the next save replaces the file. | REQ-TblPrmDb-030 |
+| SaveFileFailures | For each step of section 3.5.5, with an error status and, for the three writes, a short write: `TableFileSaveFailed` carries the step and status, the response is `EXECUTION_ERROR`, the previous file is unchanged, no temporary file is left and the table is still served. | REQ-TblPrmDb-030, REQ-TblPrmDb-031 |
 
 Component Development Checklist: [checklist.md](checklist.md)

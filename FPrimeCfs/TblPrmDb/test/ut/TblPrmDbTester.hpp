@@ -6,6 +6,8 @@
 #ifndef FPrimeCfs_TblPrmDbTester_HPP
 #define FPrimeCfs_TblPrmDbTester_HPP
 
+#include <vector>
+
 #include "FPrimeCfs/TblPrmDb/TblPrmDb.hpp"
 #include "FPrimeCfs/TblPrmDb/TblPrmDbGTestBase.hpp"
 #include "stubs/CfeTblStubs.hpp"
@@ -75,6 +77,9 @@ class TblPrmDbTester final : public TblPrmDbGTestBase {
     void testSetupBothLoadsFail();
     void testGetCorruptCounts();
     void testUpdateInfoStatuses();
+    void testSaveFileWritesTableFile();
+    void testSaveFileReplacesPrevious();
+    void testSaveFileFailures();
 
   private:
     // ----------------------------------------------------------------------
@@ -98,6 +103,16 @@ class TblPrmDbTester final : public TblPrmDbGTestBase {
 
     //! Expect a get to return `size` bytes, each equal to `fill`
     void expectValue(FwPrmIdType id, U8 fill, FwSizeType size);
+
+    //! Send PRM_SAVE_FILE, dispatch it and expect one response
+    void saveFile(Fw::CmdResponse response);
+
+    //! Expect one TableFileSaveFailed, the previous table file unchanged and
+    //! no temporary file
+    void expectSaveFailed(TblPrmDb_SaveStage stage, I32 status, const std::vector<U8>& previous);
+
+    //! The table file a save of the active table must write
+    static std::vector<U8> expectedTableFile();
 
     //! Send a schedule tick and dispatch it
     void tick();

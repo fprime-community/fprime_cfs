@@ -87,8 +87,33 @@ class TblPrmDb final : public TblPrmDbComponentBase {
                         ) override;
 
     // ----------------------------------------------------------------------
+    // Handler implementations for commands
+    // ----------------------------------------------------------------------
+
+    //! Handler implementation for command PRM_SAVE_FILE
+    void PRM_SAVE_FILE_cmdHandler(FwOpcodeType opCode,  //!< The opcode
+                                  U32 cmdSeq            //!< The command sequence number
+                                  ) override;
+
+    // ----------------------------------------------------------------------
     // Helper functions
     // ----------------------------------------------------------------------
+
+    //! Write the active table as a cFE table file to the temporary file and
+    //! rename it to the table file
+    //! \return true when the table file was replaced
+    bool saveTableFile(TblPrmDb_SaveStage& stage,  //!< The step that failed, when one did
+                       I32& status                 //!< The status that step returned
+    );
+
+    //! Write the cFE file header, the table header and the active table to an
+    //! open file
+    //! \return true when all three were written
+    bool writeTableFile(osal_id_t file,             //!< The open file
+                        const char* tableName,      //!< Name of the table: application, '.', table
+                        TblPrmDb_SaveStage& stage,  //!< The step that failed, when one did
+                        I32& status                 //!< The status that step returned
+    );
 
     //! Find the first validation rule a table image violates
     //! \return true when a rule is violated
