@@ -6,6 +6,10 @@
 # FPrimeCfs.CfsCmdFramer. Projects overriding ComCfg.fpp themselves must
 # carry this field forward.
 #
+# Overrides the fprime default FpConfig.fpp to add TimeBase.TB_CFS_TIME, the time base
+# FPrimeCfs.CfsSystemTime reports: cFE spacecraft time, in seconds since the cFE mission
+# epoch. Projects overriding FpConfig.fpp themselves must carry this constant forward.
+#
 # Adds CfsSysLogCfg.hpp, the configuration of FPrimeCfs/CfsSysLog.
 #
 # Chooses the cFS implementations of the F Prime Os services (FPrimeCfs/Os/Cfs), so a project using this library
@@ -32,6 +36,7 @@ endif()
 register_fprime_config(
     CONFIGURATION_OVERRIDES
         "${CMAKE_CURRENT_LIST_DIR}/ComCfg.fpp"
+        "${CMAKE_CURRENT_LIST_DIR}/FpConfig.fpp"
     HEADERS
         "${CMAKE_CURRENT_LIST_DIR}/CfsSysLogCfg.hpp"
     INTERFACE

@@ -12,6 +12,27 @@ a cFS telemetry secondary header.
 
 `CfsSystemTime` is a **passive** component: all conversions execute on the caller's thread.
 
+## Time Base
+
+Times returned by `timeGetPort` carry the time base `TimeBase::TB_CFS_TIME`: cFE spacecraft time as
+`CFE_TIME_GetTime` reports it, in seconds and microseconds since the cFE mission epoch
+(`CFE_MISSION_TIME_EPOCH_*`, 1980-01-01 00:00:00 by default). This is the time the cFS console and
+cFE telemetry headers show. It is not Unix time, so it is not reported as
+`TB_WORKSTATION_TIME`, which ground systems read as seconds since 1970.
+
+`TB_CFS_TIME` is added to the `TimeBase` enumeration by the `FpConfig.fpp` override in
+`config/FPrimeCfsConfig`. A project overriding `FpConfig.fpp` itself must carry the constant forward.
+
+The time is downlinked as `TB_CFS_TIME` with the seconds cFE counted: nothing on board or in the GDS
+plugins converts it to Unix time. The F Prime GDS knows the time base from the dictionary but not its
+epoch, so by default it shows these times as raw seconds. The `fprime-cfs` Python package ships a GDS
+JavaScript configuration that shows them as calendar time in the browser tables; see
+[python/README.md](../../../python/README.md#cfs-time-base) for how a deployment enables it and for
+its limits.
+
+`cfsTimeConvert` copies seconds and microseconds and does not check the time base: the caller passes
+a `TB_CFS_TIME` time.
+
 ## Time Representation
 
 cFS represents fractional seconds in 2^-32 second subsecond units, while `Fw::Time` uses
@@ -40,4 +61,5 @@ time connections instance cfsTime
 | Name                | Description                                                                                    | Validation |
 |---------------------|------------------------------------------------------------------------------------------------|------------|
 | FPRIME-CFS-TIME-001 | `CfsSystemTime` shall return `Fw::Time` objects built from `CFE_TIME_GetTime` seconds/subseconds | Unit test  |
+| FPRIME-CFS-TIME-003 | `CfsSystemTime` shall tag the `Fw::Time` objects it returns with time base `TB_CFS_TIME`         | Unit test  |
 | FPRIME-CFS-TIME-002 | `CfsSystemTime` shall convert `Fw::Time` objects to `FPrimeCfs::CfsTime` on `cfsTimeConvert`      | Unit test  |

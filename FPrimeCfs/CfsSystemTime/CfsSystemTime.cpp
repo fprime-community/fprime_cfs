@@ -32,7 +32,7 @@ CfsSystemTime ::~CfsSystemTime() {}
 
 void CfsSystemTime ::timeGetPort_handler(FwIndexType portNum, Fw::Time& time) {
     const CFE_TIME_SysTime_t cfsTime = CFE_TIME_GetTime();
-    time.set(TimeBase::TB_WORKSTATION_TIME, static_cast<U32>(cfsTime.Seconds),
+    time.set(TimeBase::TB_CFS_TIME, static_cast<U32>(cfsTime.Seconds),
              static_cast<U32>(CFE_TIME_Sub2MicroSecs(cfsTime.Subseconds)));
 }
 

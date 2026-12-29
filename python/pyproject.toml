@@ -25,6 +25,9 @@ fprime_cfs_framing = "fprime_cfs.framing:CfsFramerDeframer"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"fprime_cfs.gds" = ["config.js"]
+
 [project.optional-dependencies]
 # cFS GroundSystem GUI launched by fprime-cfs: pip install './python[groundsystem]'
 groundsystem = ["PyQt5>=5.15,<6"]

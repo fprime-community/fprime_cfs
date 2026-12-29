@@ -7,7 +7,8 @@ checksum), ready for CI_LAB to place on the software bus. Downlink: each telemet
 space packet forwarded by TO_LAB has its primary header and 10-byte cFS telemetry
 secondary header (time plus the CFE_MSG_TelemetryHeader_t spare bytes) removed, leaving
 the bare F Prime packet the GDS decoders expect. This is the ground-side inverse of
-FPrimeCfs.CfsCmdFramer / FPrimeCfs.CfsTlmFramer.
+FPrimeCfs.CfsCmdFramer / FPrimeCfs.CfsTlmFramer. Payloads pass unchanged: time tags
+keep their time base (TB_CFS_TIME for FPrimeCfs.CfsSystemTime).
 
 The fprime-gds SpacePacketFramerDeframer is not reused: the uplink must place the cFS
 command secondary header inside the cFE XOR checksum, and the downlink must drop the

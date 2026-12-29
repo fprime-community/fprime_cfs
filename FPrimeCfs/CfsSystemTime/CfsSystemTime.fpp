@@ -1,7 +1,8 @@
 module FPrimeCfs {
     @ Time component backed by cFS time services (CFE_TIME). Implements the
     @ standard time interface by constructing Fw.Time objects from the seconds
-    @ and subseconds returned by CFE_TIME_GetTime, and provides a conversion
+    @ and subseconds returned by CFE_TIME_GetTime, in time base TB_CFS_TIME
+    @ (seconds since the cFE mission epoch), and provides a conversion
     @ port for translating an Fw.Time back into a cFS system time.
     passive component CfsSystemTime {
 
